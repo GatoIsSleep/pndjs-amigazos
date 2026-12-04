@@ -56,11 +56,14 @@ async function fetchMembers() {
   return all;
 }
 
+// Las fotos animadas tienen un hash que empieza por "a_": se piden como GIF para que se muevan
+const file = (hash) => `${hash}.${hash.startsWith('a_') ? 'gif' : 'webp'}?size=256`;
+
 // Foto efectiva: la del servidor si existe, si no la global, si no la por defecto
 function avatarOf(m) {
   const id = m.user.id;
-  if (m.avatar) return `https://cdn.discordapp.com/guilds/${GUILD}/users/${id}/avatars/${m.avatar}.webp?size=256`;
-  if (m.user.avatar) return `https://cdn.discordapp.com/avatars/${id}/${m.user.avatar}.webp?size=256`;
+  if (m.avatar) return `https://cdn.discordapp.com/guilds/${GUILD}/users/${id}/avatars/${file(m.avatar)}`;
+  if (m.user.avatar) return `https://cdn.discordapp.com/avatars/${id}/${file(m.user.avatar)}`;
   return `https://cdn.discordapp.com/embed/avatars/${Number((BigInt(id) >> 22n) % 6n)}.png`;
 }
 
