@@ -1,4 +1,3 @@
--- Un voto por cada pareja (conexión, PNDJ)
 CREATE TABLE IF NOT EXISTS wins (
   ip_hash    TEXT    NOT NULL,
   member_id  TEXT    NOT NULL,
