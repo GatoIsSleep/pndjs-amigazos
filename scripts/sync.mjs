@@ -1,0 +1,67 @@
+// Descarga la lista de miembros del servidor (nombre + foto actual) a data/members.json
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const TOKEN = process.env.DISCORD_TOKEN;
+const GUILD = process.env.GUILD_ID;
+const ROLE = process.env.ROLE_ID || ''; // opcional: solo miembros con este rol
+const API = 'https://discord.com/api/v10';
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const OUT = path.join(ROOT, 'data', 'members.json');
+
+if (!TOKEN || !GUILD) {
+  console.error('Faltan DISCORD_TOKEN o GUILD_ID');
+  process.exit(1);
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function api(p) {
+  for (;;) {
+    const r = await fetch(API + p, {
+      headers: { Authorization: `Bot ${TOKEN}`, 'User-Agent': 'DiscordBot (a-quien-prefieres, 1.0)' },
+    });
+    if (r.status === 429) {
+      const j = await r.json().catch(() => ({}));
+      await sleep(((j.retry_after ?? 1) + 0.25) * 1000);
+      continue;
+    }
+    if (!r.ok) throw new Error(`Discord API ${r.status} en ${p}: ${await r.text()}`);
+    return r.json();
+  }
+}
+
+async function fetchMembers() {
+  const all = [];
+  let after = '0';
+  for (;;) {
+    const batch = await api(`/guilds/${GUILD}/members?limit=1000&after=${after}`);
+    all.push(...batch);
+    if (batch.length < 1000) break;
+    after = batch[batch.length - 1].user.id;
+  }
+  return all;
+}
+
+// Foto efectiva: la del servidor si existe, si no la global, si no la por defecto
+function avatarOf(m) {
+  const id = m.user.id;
+  if (m.avatar) return `https://cdn.discordapp.com/guilds/${GUILD}/users/${id}/avatars/${m.avatar}.webp?size=256`;
+  if (m.user.avatar) return `https://cdn.discordapp.com/avatars/${id}/${m.user.avatar}.webp?size=256`;
+  return `https://cdn.discordapp.com/embed/avatars/${Number((BigInt(id) >> 22n) % 6n)}.png`;
+}
+
+const members = (await fetchMembers())
+  .filter((m) => !ROLE || m.roles.includes(ROLE))
+  .map((m) => ({
+    id: m.user.id,
+    name: m.nick || m.user.global_name || m.user.username,
+    username: m.user.username,
+    avatar: avatarOf(m),
+  }))
+  .sort((a, b) => a.name.localeCompare(b.name, 'es'));
+
+await fs.mkdir(path.dirname(OUT), { recursive: true });
+await fs.writeFile(OUT, JSON.stringify({ members }, null, 1));
+console.log(`Guardados ${members.length} miembros${ROLE ? ' con el rol indicado' : ''}`);

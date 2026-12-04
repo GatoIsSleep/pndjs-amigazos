@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>¿A quién prefieres?</title>
+<style>
+  :root {
+    --bg: #eef0f6; --card: #ffffff; --text: #1e1f22; --muted: #6b6f78;
+    --border: #dfe2e8; --accent: #5865f2; --accent-text: #ffffff; --win: #23a55a; --lose: #da373c;
+    --shadow: 0 6px 24px rgba(20, 22, 40, .08);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #17181c; --card: #24262b; --text: #f2f3f5; --muted: #a0a4ab;
+            --border: #34363c; --accent: #7983f5; --accent-text: #0e0f13; --shadow: 0 6px 24px rgba(0,0,0,.35); }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 820px; margin: 0 auto; padding: 32px 16px 48px; min-height: 100%;
+         display: flex; flex-direction: column; }
+  h1 { font-size: clamp(28px, 6vw, 44px); margin: 0 0 6px; text-align: center; letter-spacing: -.02em; }
+  .sub { color: var(--muted); text-align: center; margin: 0 0 28px; }
+  .hidden { display: none !important; }
+  button { font: inherit; cursor: pointer; }
+  .btn { background: var(--accent); color: var(--accent-text); border: 0; border-radius: 12px;
+         padding: 12px 22px; font-weight: 600; }
+  .btn.ghost { background: transparent; color: var(--text); border: 1px solid var(--border); }
+  .btn:disabled { opacity: .4; cursor: default; }
+  .btn:focus-visible, .pick:focus-visible, .chip:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+  /* Inicio */
+  .start { text-align: center; }
+  .faces { display: flex; justify-content: center; margin: 0 0 28px; }
+  .faces img { width: 48px; height: 48px; border-radius: 50%; border: 3px solid var(--bg);
+               margin-left: -12px; object-fit: cover; background: var(--border); }
+  .faces img:first-child { margin-left: 0; }
+  .label { color: var(--muted); font-size: 14px; margin-bottom: 10px; }
+  .chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-bottom: 28px; }
+  .chip { background: var(--card); color: var(--text); border: 1px solid var(--border);
+          border-radius: 999px; padding: 8px 16px; }
+  .chip[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+
+  /* Partida */
+  .bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+  .round { font-weight: 700; font-size: 20px; }
+  .count { color: var(--muted); font-size: 14px; }
+  .progress { height: 6px; background: var(--border); border-radius: 99px; overflow: hidden; margin-bottom: 28px; }
+  .progress > div { height: 100%; background: var(--accent); width: 0; transition: width .3s; }
+  .duel { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px; }
+  .vs { font-weight: 800; font-size: 22px; color: var(--muted); }
+  .pick { background: var(--card); color: var(--text); border: 2px solid var(--border); border-radius: 20px;
+          padding: 24px 16px; box-shadow: var(--shadow); display: flex; flex-direction: column;
+          align-items: center; gap: 14px; min-width: 0; transition: transform .15s, border-color .15s, opacity .25s; }
+  .pick:hover { transform: translateY(-4px); border-color: var(--accent); }
+  .pick img { width: min(180px, 100%); aspect-ratio: 1; border-radius: 50%; object-fit: cover; background: var(--border); }
+  .pick .n { font-weight: 700; font-size: 20px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pick .u { color: var(--muted); font-size: 14px; margin-top: -10px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .pick.won { border-color: var(--win); transform: scale(1.04); }
+  .pick.lost { opacity: .3; transform: scale(.94); }
+  .hint { text-align: center; color: var(--muted); font-size: 13px; margin-top: 22px; }
+  .actions { display: flex; justify-content: center; gap: 10px; margin-top: 18px; }
+
+  /* Campeón */
+  .champ { text-align: center; }
+  .crown { font-size: 44px; line-height: 1; }
+  .champ img.big { width: 200px; height: 200px; border-radius: 50%; object-fit: cover;
+                   border: 6px solid #f0b232; margin: 12px 0 14px; background: var(--border); }
+  .champ .n { font-size: 30px; font-weight: 800; }
+  .champ .u { color: var(--muted); margin-bottom: 26px; }
+  .victims { background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 18px;
+             margin: 0 auto 24px; max-width: 560px; }
+  .victims h2 { font-size: 15px; margin: 0 0 12px; color: var(--muted); font-weight: 600; }
+  .vlist { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+  .v { display: flex; align-items: center; gap: 8px; background: var(--bg); border-radius: 999px; padding: 4px 12px 4px 4px; font-size: 14px; }
+  .v img { width: 28px; height: 28px; border-radius: 50%; object-fit: cover; }
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--text); color: var(--bg);
+           padding: 10px 18px; border-radius: 10px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+  .msg { text-align: center; color: var(--muted); padding: 40px 16px; border: 1px dashed var(--border); border-radius: 16px; }
+
+  @media (max-width: 560px) {
+    main { padding-top: 20px; }
+    .duel { grid-template-columns: 1fr; gap: 10px; }
+    .pick { flex-direction: row; padding: 14px; gap: 14px; justify-content: flex-start; }
+    .pick img { width: 84px; }
+    .pick .txt { min-width: 0; text-align: left; }
+    .pick .u { margin-top: 0; }
+    .vs { text-align: center; font-size: 16px; }
+    .hint { display: none; }
+  }
+  .txt { display: flex; flex-direction: column; align-items: inherit; gap: 10px; min-width: 0; max-width: 100%; }
+  @media (max-width: 560px) { .txt { align-items: flex-start; gap: 2px; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>¿A quién prefieres?</h1>
+  <p class="sub" id="sub">Elige entre dos amigos hasta que solo quede uno.</p>
+
+  <section id="start" class="start hidden">
+    <div class="faces" id="faces"></div>
+    <div class="label">¿Cuántos participan?</div>
+    <div class="chips" id="sizes"></div>
+    <button class="btn" id="go">Empezar</button>
+  </section>
+
+  <section id="game" class="hidden">
+    <div class="bar"><span class="round" id="round"></span><span class="count" id="count"></span></div>
+    <div class="progress"><div id="prog"></div></div>
+    <div class="duel">
+      <button class="pick" id="a"><img alt=""><span class="txt"><span class="n"></span><span class="u"></span></span></button>
+      <div class="vs">VS</div>
+      <button class="pick" id="b"><img alt=""><span class="txt"><span class="n"></span><span class="u"></span></span></button>
+    </div>
+    <p class="hint">Atajos: ← y → para elegir</p>
+    <div class="actions">
+      <button class="btn ghost" id="undo">Deshacer</button>
+      <button class="btn ghost" id="quit">Salir</button>
+    </div>
+  </section>
+
+  <section id="end" class="champ hidden">
+    <div class="crown">👑</div>
+    <img class="big" id="cimg" alt="">
+    <div class="n" id="cname"></div>
+    <div class="u" id="cuser"></div>
+    <div class="victims"><h2>Fue eliminando a</h2><div class="vlist" id="victims"></div></div>
+    <div class="actions">
+      <button class="btn" id="again">Jugar otra vez</button>
+      <button class="btn ghost" id="share">Copiar resultado</button>
+    </div>
+  </section>
+
+  <div class="msg hidden" id="msg"></div>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const FALLBACK = 'https://cdn.discordapp.com/embed/avatars/0.png';
+let members = [];
+let size = 0;
+let S = null;          // estado de la partida
+let history = [];      // para deshacer
+let busy = false;
+
+function setImg(img, src) {
+  img.onerror = () => { img.onerror = null; img.src = FALLBACK; };
+  img.src = src || FALLBACK;
+}
+function show(id) {
+  for (const s of ['start', 'game', 'end', 'msg']) $(s).classList.toggle('hidden', s !== id);
+}
+function shuffle(a) {
+  a = a.slice();
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+function roundName(n) {
+  if (n <= 2) return 'Final';
+  if (n <= 4) return 'Semifinales';
+  if (n <= 8) return 'Cuartos de final';
+  if (n <= 16) return 'Octavos de final';
+  return `Ronda de ${n}`;
+}
+function toast(t) {
+  const el = $('toast'); el.textContent = t; el.classList.add('show');
+  clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('show'), 1800);
+}
+
+// ---------- Inicio ----------
+function renderStart() {
+  const faces = $('faces'); faces.textContent = '';
+  for (const m of shuffle(members).slice(0, 7)) {
+    const img = document.createElement('img'); img.alt = m.name; setImg(img, m.avatar); faces.append(img);
+  }
+  const opts = [4, 8, 16, 32, 64].filter((n) => n < members.length);
+  opts.push(members.length);
+  if (!opts.includes(size)) size = opts.includes(16) ? 16 : opts[opts.length - 1];
+  const box = $('sizes'); box.textContent = '';
+  for (const n of opts) {
+    const b = document.createElement('button');
+    b.className = 'chip';
+    b.textContent = n === members.length ? `Todos (${n})` : n;
+    b.setAttribute('aria-pressed', n === size);
+    b.onclick = () => { size = n; renderStart(); };
+    box.append(b);
+  }
+  $('sub').textContent = `${members.length} amigos del servidor. Elige hasta que solo quede uno.`;
+  show('start');
+}
+
+// ---------- Partida ----------
+function startGame() {
+  const players = shuffle(members).slice(0, size);
+  S = { round: players, i: 0, winners: [], beaten: {}, total: players.length - 1, done: 0 };
+  history = [];
+  nextMatch();
+  show('game');
+}
+
+function nextMatch() {
+  // Si sobra uno en la ronda, pasa directo
+  if (S.i === S.round.length - 1) { S.winners.push(S.round[S.i]); S.i++; }
+  if (S.i >= S.round.length) {
+    if (S.winners.length === 1) return finish(S.winners[0]);
+    S.round = shuffle(S.winners); S.winners = []; S.i = 0;
+    return nextMatch();
+  }
+  const pair = [S.round[S.i], S.round[S.i + 1]];
+  const matchesInRound = Math.floor(S.round.length / 2);
+  $('round').textContent = roundName(S.round.length);
+  $('count').textContent = `Duelo ${S.i / 2 + 1} de ${matchesInRound}`;
+  $('prog').style.width = `${(S.done / S.total) * 100}%`;
+  $('undo').disabled = history.length === 0;
+  ['a', 'b'].forEach((k, idx) => {
+    const el = $(k), m = pair[idx];
+    el.classList.remove('won', 'lost');
+    setImg(el.querySelector('img'), m.avatar);
+    el.querySelector('.n').textContent = m.name;
+    el.querySelector('.u').textContent = '@' + m.username;
+    el.setAttribute('aria-label', `Elegir a ${m.name}`);
+  });
+}
+
+function pick(idx) {
+  if (busy || !S || $('game').classList.contains('hidden')) return;
+  busy = true;
+  history.push(JSON.stringify(S));
+  const win = S.round[S.i + idx], lose = S.round[S.i + 1 - idx];
+  $(idx ? 'b' : 'a').classList.add('won');
+  $(idx ? 'a' : 'b').classList.add('lost');
+  (S.beaten[win.id] ||= []).push(lose);
+  S.winners.push(win); S.i += 2; S.done++;
+  setTimeout(() => { busy = false; nextMatch(); }, 380);
+}
+
+function undo() {
+  if (busy || !history.length) return;
+  S = JSON.parse(history.pop());
+  nextMatch();
+}
+
+function finish(champ) {
+  $('prog').style.width = '100%';
+  setImg($('cimg'), champ.avatar);
+  $('cname').textContent = champ.name;
+  $('cuser').textContent = '@' + champ.username;
+  const list = $('victims'); list.textContent = '';
+  const beaten = (S.beaten[champ.id] || []).slice().reverse();
+  for (const v of beaten) {
+    const d = document.createElement('div'); d.className = 'v';
+    const img = document.createElement('img'); img.alt = ''; setImg(img, v.avatar);
+    d.append(img, document.createTextNode(v.name));
+    list.append(d);
+  }
+  list.parentElement.classList.toggle('hidden', !beaten.length);
+  S.champ = champ;
+  show('end');
+}
+
+$('a').onclick = () => pick(0);
+$('b').onclick = () => pick(1);
+$('undo').onclick = undo;
+$('quit').onclick = renderStart;
+$('go').onclick = startGame;
+$('again').onclick = renderStart;
+$('share').onclick = async () => {
+  const text = `🏆 Mi campeón en "¿A quién prefieres?" es ${S.champ.name} (entre ${size} amigos)\n${location.href}`;
+  try { await navigator.clipboard.writeText(text); toast('Resultado copiado'); }
+  catch { toast('No se pudo copiar'); }
+};
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowLeft' || e.key === '1') pick(0);
+  else if (e.key === 'ArrowRight' || e.key === '2') pick(1);
+  else if ((e.ctrlKey || e.metaKey) && e.key === 'z') undo();
+});
+
+// ---------- Carga ----------
+(async () => {
+  try {
+    const r = await fetch('data/members.json', { cache: 'no-store' });
+    if (!r.ok) throw new Error(r.status);
+    members = (await r.json()).members || [];
+  } catch {
+    $('msg').textContent = 'Todavía no hay datos del servidor. Se cargan en la primera sincronización.';
+    return show('msg');
+  }
+  if (members.length < 2) {
+    $('msg').textContent = 'Hacen falta al menos 2 miembros para jugar.';
+    return show('msg');
+  }
+  renderStart();
+})();
+</script>
+</body>
+</html>
