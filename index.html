@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>¿A qué PNDJ prefieres?</title>
 <meta name="description" content="Elige entre dos PNDJs hasta que solo quede uno.">
+<meta name="referrer" content="no-referrer"><!-- imgur bloquea las imágenes si se envía el Referer -->
+<link rel="icon" type="image/jpeg" href="https://i.imgur.com/VvAXfYT.jpeg">
 <style>
   :root {
     --ink: #2a1740;
@@ -134,6 +136,16 @@
         background: radial-gradient(circle at 35% 30%, #ff9ad6, #ff3ea5 45%, #b0126f 100%);
         border: 3px solid #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, .4); }
   .hint { text-align: center; font-size: 11px; color: var(--muted); margin: 18px 0 0; }
+
+  /* ---------- Sonic si tardas en elegir ---------- */
+  .idle { display: flex; justify-content: center; margin-top: 14px; }
+  .idle img { width: 110px; height: auto; filter: drop-shadow(0 0 6px rgba(255, 210, 63, .55)); }
+  .idle.pop img { animation: pop .33s ease-out; }
+  @keyframes pop {
+    0%   { transform: scale(.5); opacity: 0; }
+    30%  { transform: scale(1.35); opacity: 1; filter: brightness(1.5) drop-shadow(0 0 22px #ffd23f) drop-shadow(0 0 8px #fff); }
+    100% { transform: scale(1); filter: drop-shadow(0 0 6px rgba(255, 210, 63, .55)); }
+  }
 
   /* ---------- Caída y fuego ---------- */
   .falling { position: fixed; margin: 0; z-index: 1000; pointer-events: none; will-change: transform, filter; }
@@ -272,6 +284,10 @@
         </div>
       </section>
 
+      <div class="idle hidden" id="idle" aria-hidden="true">
+        <img src="https://media.tenor.com/mQt6aO1o8gAAAAAi/sonic-hedgehog.gif" alt="">
+      </div>
+
       <section class="box hidden" id="msg">
         <h2>Aviso</h2>
         <div class="in" id="msgtext"></div>
@@ -324,6 +340,26 @@ function photo(m) {
 }
 function show(id) {
   for (const s of ['start', 'game', 'end', 'msg']) $(s).classList.toggle('hidden', s !== id);
+  if (id !== 'game') hideIdle();
+}
+
+// ---------- Sonic aparece si tardas más de 10 s en elegir ----------
+const IDLE_MS = 10000;
+let idleTimer = 0;
+function hideIdle() {
+  clearTimeout(idleTimer);
+  $('idle').classList.add('hidden');
+  $('idle').classList.remove('pop');
+}
+function armIdle() {
+  hideIdle();
+  idleTimer = setTimeout(() => {
+    if (busy || $('game').classList.contains('hidden')) return;
+    const el = $('idle');
+    el.classList.remove('hidden');
+    void el.offsetWidth; // reinicia la animación de entrada
+    el.classList.add('pop');
+  }, IDLE_MS);
 }
 function scrollToBox(id) {
   const top = $(id).getBoundingClientRect().top;
@@ -416,6 +452,7 @@ function nextMatch() {
     return nextMatch();
   }
   const pair = [S.round[S.i], S.round[S.i + 1]];
+  armIdle();
   const pct = Math.round((S.done / S.total) * 100);
   $('round').textContent = roundName(S.round.length);
   $('count').textContent = `Duelo ${S.i / 2 + 1} de ${Math.floor(S.round.length / 2)}`;
@@ -435,6 +472,7 @@ function nextMatch() {
 function pick(idx) {
   if (busy || !S || $('game').classList.contains('hidden')) return;
   busy = true;
+  hideIdle();
   const win = S.round[S.i + idx], lose = S.round[S.i + 1 - idx];
   const winBtn = $(idx ? 'b' : 'a'), loseBtn = $(idx ? 'a' : 'b');
   winBtn.classList.add('won');
