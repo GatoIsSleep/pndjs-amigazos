@@ -68,7 +68,7 @@
   .in p { margin: 0 0 12px; }
   .side ol { margin: 0; padding-left: 20px; }
   .side li { margin-bottom: 6px; }
-  .note { font-size: 11px; color: var(--muted); margin: 10px 0 0 !important; }
+  .side li:last-child { margin-bottom: 0; }
 
   /* ---------- Botones brillantes ---------- */
   .btn { display: inline-block; cursor: pointer; padding: 7px 18px; border-radius: 16px; border: 1px solid var(--p5);
@@ -159,16 +159,6 @@
   .faces { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
   .faces .photo { border: 2px solid #fff; box-shadow: 0 1px 3px rgba(40, 0, 80, .35); }
 
-  /* ---------- Pie ---------- */
-  footer { padding: 12px 16px 16px; text-align: center; font-size: 11px; color: var(--muted);
-           border-top: 1px solid var(--line); background: linear-gradient(#f6efff, #e6d6f7); }
-  .badges { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 8px; }
-  .badge { display: flex; height: 15px; font: bold 9px/13px Verdana, sans-serif; border: 1px solid #3a1b5c; }
-  .badge b { padding: 0 4px; background: #3a1b5c; color: #fff; }
-  .badge i { padding: 0 4px; font-style: normal; background: var(--gold); color: #3a1b5c; }
-  .badge.b2 i { background: #ff9ad6; }
-  .badge.b3 i { background: #b9f0a4; }
-
   .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); padding: 10px 18px; border-radius: 8px;
            background: #fffbe0; color: var(--ink); border: 1px solid #e0c440; box-shadow: 0 4px 14px rgba(0, 0, 0, .4);
            font-weight: bold; opacity: 0; transition: opacity .2s; pointer-events: none; }
@@ -203,7 +193,7 @@
     <div class="beta" aria-hidden="true">BETA</div>
   </header>
 
-  <div class="ticker"><span class="track" id="ticker">★ Bienvenido a ¿A qué PNDJ prefieres? ★ Cargando PNDJs… ★</span></div>
+  <div class="ticker"><span class="track" id="ticker"></span></div>
 
   <div class="cols">
     <div class="main">
@@ -283,20 +273,11 @@
             <li>Pulsa sobre tu favorito de cada pareja.</li>
             <li>El último que quede en pie es tu PNDJ favorito.</li>
           </ol>
-          <p class="note">Las fotos y los nombres salen de Discord y se actualizan solos cada 30 minutos.</p>
         </div>
       </section>
     </aside>
   </div>
 
-  <footer>
-    ¿A qué PNDJ prefieres? · Hecho con ♥ para los amigazos · Mejor visto a 1024×768 😉
-    <div class="badges" aria-hidden="true">
-      <span class="badge"><b>PNDJ</b><i>100%</i></span>
-      <span class="badge b2"><b>DISCORD</b><i>SYNC</i></span>
-      <span class="badge b3"><b>WEB</b><i>2.0</i></span>
-    </div>
-  </footer>
 </div>
 <div class="toast" id="toast" role="status"></div>
 
@@ -353,10 +334,19 @@ function renderSide() {
   for (const m of members) {
     const p = photo(m); p.title = m.name; faces.append(p);
   }
-  $('ticker').textContent =
-    `★ Bienvenido a ¿A qué PNDJ prefieres? ★ Ya somos ${members.length} PNDJs ★ ` +
-    `Las fotos se actualizan solas desde Discord ★ ¿Quién será tu favorito? ★`;
 }
+
+// ---------- Franja de mensajes (se barajan en cada vuelta) ----------
+const MENSAJES = [
+  'Yortu webonazoo',
+  'Crisnat deja de jugar PEAK por favor',
+  'quiero keke',
+  'lu mi dibujo',
+  'marvel rivals te odio',
+];
+function fillTicker() { $('ticker').textContent = '★ ' + shuffle(MENSAJES).join(' ★ ') + ' ★'; }
+$('ticker').addEventListener('animationiteration', fillTicker);
+fillTicker();
 
 // ---------- Inicio ----------
 function renderStart() {

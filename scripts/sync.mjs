@@ -6,6 +6,18 @@ import { fileURLToPath } from 'node:url';
 const TOKEN = process.env.DISCORD_TOKEN;
 const GUILD = process.env.GUILD_ID;
 const ROLE = process.env.ROLE_ID || ''; // opcional: solo miembros con este rol
+
+// Usuarios que NO salen en el juego
+const EXCLUDE = new Set([
+  '678344927997853742',  // Sapphire
+  '1500635475189436496', // GatoBot
+  '467487801613746227',  // kam
+  '963508879008870420',  // Yoti
+]);
+// Usuarios que salen aunque no estén en el servidor (se usa su perfil global)
+const EXTRA = [
+  '1245218932890140726',
+];
 const API = 'https://discord.com/api/v10';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'data', 'members.json');
@@ -54,13 +66,24 @@ function avatarOf(m) {
 
 const members = (await fetchMembers())
   .filter((m) => !ROLE || m.roles.includes(ROLE))
+  .filter((m) => !EXCLUDE.has(m.user.id))
   .map((m) => ({
     id: m.user.id,
     name: m.nick || m.user.global_name || m.user.username,
     username: m.user.username,
     avatar: avatarOf(m),
-  }))
-  .sort((a, b) => a.name.localeCompare(b.name, 'es'));
+  }));
+
+for (const id of EXTRA) {
+  if (members.some((m) => m.id === id)) continue;
+  try {
+    const user = await api(`/users/${id}`);
+    members.push({ id, name: user.global_name || user.username, username: user.username, avatar: avatarOf({ user }) });
+  } catch (e) {
+    console.warn(`No se pudo leer el usuario extra ${id}: ${e.message}`);
+  }
+}
+members.sort((a, b) => a.name.localeCompare(b.name, 'es'));
 
 await fs.mkdir(path.dirname(OUT), { recursive: true });
 await fs.writeFile(OUT, JSON.stringify({ members }, null, 1));
