@@ -137,10 +137,11 @@
 
   /* ---------- Caída y fuego ---------- */
   .falling { position: fixed; margin: 0; z-index: 1000; pointer-events: none; will-change: transform, filter; }
-  .fire { position: fixed; bottom: 0; z-index: 1001; pointer-events: none; transform-origin: 50% 100%; }
-  .fire::before { content: ""; position: absolute; left: -20%; right: -20%; bottom: -25%; height: 75%; border-radius: 50%;
-                  background: radial-gradient(ellipse at 50% 70%, rgba(255, 200, 70, .95), rgba(255, 100, 0, .6) 40%, rgba(255, 40, 0, 0) 70%);
-                  filter: blur(8px); }
+  .fire { position: fixed; left: 0; right: 0; bottom: 0; z-index: 1001; pointer-events: none; overflow: hidden;
+          transform-origin: 50% 100%; }
+  .fire::before { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 55%;
+                  background: linear-gradient(to top, rgba(255, 170, 40, .95), rgba(255, 90, 0, .55) 45%, rgba(255, 40, 0, 0));
+                  filter: blur(6px); }
   .flame { position: absolute; transform-origin: 50% 100%; animation: flicker .18s ease-in-out infinite alternate; }
   .flame::before { content: ""; position: absolute; inset: 0; border-radius: 50% 0 50% 50%; transform: rotate(-45deg);
                    background: radial-gradient(circle at 38% 62%, #fffbe0 0 12%, #ffd23f 28%, #ff8a00 52%, #e8320a 78%, #a80f08);
@@ -148,7 +149,7 @@
   .flame.core { mix-blend-mode: screen; }
   .flame.core::before { box-shadow: none;
                         background: radial-gradient(circle at 38% 62%, #fff 0 15%, #fff3a0 35%, #ffc430 60%, rgba(255, 150, 0, 0) 85%); }
-  @keyframes flicker { from { transform: scale(1, 1.35) translateX(0); } to { transform: scale(.86, 1.6) translateX(3px); } }
+  @keyframes flicker { from { transform: scale(1, 1.2) translateX(0); } to { transform: scale(.88, 1.4) translateX(3px); } }
   .spark { position: absolute; bottom: 25%; width: 5px; height: 5px; border-radius: 50%; background: #ffe680;
            box-shadow: 0 0 6px #ff9a00; animation: rise .8s ease-out infinite; }
   @keyframes rise { from { transform: translate(0, 0); opacity: 1; } to { transform: translate(var(--dx), var(--dy)); opacity: 0; } }
@@ -245,7 +246,6 @@
           </div>
           <p class="hint">Truco: usa las flechas ← y → del teclado para elegir más rápido.</p>
           <div class="actions">
-            <button class="btn grey" id="undo">« Deshacer</button>
             <button class="btn grey" id="quit">Salir</button>
           </div>
         </div>
@@ -307,7 +307,6 @@ const FALL_MS = 2000;
 let members = [];
 let size = 0;
 let S = null;          // estado de la partida
-let history = [];      // para deshacer
 let busy = false;
 
 function setImg(img, src) {
@@ -403,7 +402,6 @@ function renderStart() {
 function startGame() {
   const players = shuffle(members).slice(0, size);
   S = { round: players, i: 0, winners: [], beaten: {}, total: players.length - 1, done: 0 };
-  history = [];
   nextMatch();
   show('game');
   scrollToBox('game');
@@ -423,7 +421,6 @@ function nextMatch() {
   $('count').textContent = `Duelo ${S.i / 2 + 1} de ${Math.floor(S.round.length / 2)}`;
   $('prog').style.width = `${pct}%`;
   $('pct').textContent = `${pct}%`;
-  $('undo').disabled = history.length === 0;
   ['a', 'b'].forEach((k, idx) => {
     const el = $(k), m = pair[idx];
     el.classList.remove('won', 'lost');
@@ -438,13 +435,11 @@ function nextMatch() {
 function pick(idx) {
   if (busy || !S || $('game').classList.contains('hidden')) return;
   busy = true;
-  history.push(JSON.stringify(S));
   const win = S.round[S.i + idx], lose = S.round[S.i + 1 - idx];
   const winBtn = $(idx ? 'b' : 'a'), loseBtn = $(idx ? 'a' : 'b');
   winBtn.classList.add('won');
   (S.beaten[win.id] ||= []).push(lose);
   S.winners.push(win); S.i += 2; S.done++;
-  $('undo').disabled = true;
   const game = S;
   const done = () => {
     busy = false;
@@ -484,10 +479,9 @@ function burn(btn, dir) {
       filter: 'brightness(0)', opacity: 0 },
   ], { duration: FALL_MS, fill: 'forwards' });
 
-  const fw = Math.max(w * 1.8, 170);
-  const fh = Math.min(Math.max(h * 1.1, 150), innerHeight * .55);
-  const fire = makeFire(fw, fh);
-  fire.style.left = `${cx + dx - fw / 2}px`;
+  const fw = document.documentElement.clientWidth;
+  const fh = 170;
+  const fire = makeFire(fw, fh, cx + dx);
   document.body.append(fire);
   fire.animate([
     { offset: 0, opacity: 0, transform: 'scaleY(.1)' },
@@ -501,50 +495,47 @@ function burn(btn, dir) {
   return fall.finished.then(() => { clone.remove(); fire.remove(); });
 }
 
-function makeFire(fw, fh) {
+// Fuego a lo ancho de toda la pantalla; un poco más alto donde cae el perdedor (focusX)
+function makeFire(fw, fh, focusX) {
   const fire = document.createElement('div');
   fire.className = 'fire';
-  Object.assign(fire.style, { width: `${fw}px`, height: `${fh}px` });
-  const n = 9;
+  fire.style.height = `${fh}px`;
+  const n = Math.ceil(fw / 45) + 1;
+  const step = fw / (n - 1);
   const flames = [];
   for (let i = 0; i < n; i++) {
-    const center = 1 - Math.abs(i - (n - 1) / 2) / ((n - 1) / 2); // 0 en los bordes, 1 en el centro
-    const s = fw * (0.2 + 0.2 * center) * (0.85 + Math.random() * 0.3);
-    const x = (i / (n - 1)) * (fw - s) + (Math.random() - 0.5) * fw * 0.08;
+    const x0 = i * step;
+    const center = Math.max(0, 1 - Math.abs(x0 - focusX) / 260); // 1 justo donde cae
+    const s = (48 + 34 * center) * (0.85 + Math.random() * 0.3);
+    const x = x0 - s / 2 + (Math.random() - 0.5) * step * 0.6;
     flames.push({ center, s, x, core: false });
-    // Núcleo brillante en las llamas centrales
-    if (center > 0.3) flames.push({ center: center + 0.01, s: s * 0.6, x: x + s * 0.2, core: true });
+    // Núcleo brillante
+    if (center > 0.2 || Math.random() < 0.35) flames.push({ center: center + 0.01, s: s * 0.6, x: x + s * 0.2, core: true });
   }
-  // Las del centro, delante; los núcleos, encima de todo
+  // Las más altas, delante; los núcleos, encima de todo
   flames.sort((a, b) => (a.core - b.core) || (a.center - b.center));
-  for (const { center, s, x, core } of flames) {
+  for (const { s, x, core } of flames) {
     const f = document.createElement('div');
     f.className = core ? 'flame core' : 'flame';
     Object.assign(f.style, {
       width: `${s}px`, height: `${s}px`,
       left: `${x}px`,
-      bottom: `${-s * 0.3 + center * fh * 0.1}px`,
+      bottom: `${-s * 0.3}px`,
       animationDuration: `${0.1 + Math.random() * 0.12}s`,
       animationDelay: `${-Math.random()}s`,
     });
     fire.append(f);
   }
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < Math.ceil(n / 2); i++) {
     const sp = document.createElement('div');
     sp.className = 'spark';
-    sp.style.left = `${15 + Math.random() * 70}%`;
+    sp.style.left = `${Math.random() * 100}%`;
     sp.style.setProperty('--dx', `${Math.random() * 60 - 30}px`);
-    sp.style.setProperty('--dy', `${-fh * (0.8 + Math.random() * 0.6)}px`);
+    sp.style.setProperty('--dy', `${-fh * (0.4 + Math.random() * 0.4)}px`);
     sp.style.animationDelay = `${-Math.random() * 0.8}s`;
     fire.append(sp);
   }
   return fire;
-}
-
-function undo() {
-  if (busy || !history.length) return;
-  S = JSON.parse(history.pop());
-  nextMatch();
 }
 
 function finish(champ) {
@@ -568,7 +559,6 @@ function finish(champ) {
 
 $('a').onclick = () => pick(0);
 $('b').onclick = () => pick(1);
-$('undo').onclick = undo;
 $('quit').onclick = renderStart;
 $('go').onclick = startGame;
 $('again').onclick = () => { renderStart(); scrollToBox('start'); };
@@ -581,7 +571,6 @@ $('share').onclick = async () => {
 document.addEventListener('keydown', (e) => {
   if (e.key === 'ArrowLeft') pick(0);
   else if (e.key === 'ArrowRight') pick(1);
-  else if ((e.ctrlKey || e.metaKey) && e.key === 'z') undo();
 });
 
 // ---------- Carga ----------
