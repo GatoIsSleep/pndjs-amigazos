@@ -186,6 +186,21 @@
   .mini span { display: block; font-size: 9px; padding: 2px 0 3px; text-align: center;
                white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
+  .vote { margin: -8px auto 16px; max-width: 420px; font-size: 12px; font-weight: bold; color: var(--p4); min-height: 1em; }
+
+  /* ---------- Leaderboard ---------- */
+  .lb { list-style: none; margin: 0; padding: 0; }
+  .lb li { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 4px; }
+  .lb li:nth-child(odd) { background: #f1e8fc; }
+  .lb .rank { width: 22px; flex-shrink: 0; text-align: center; font: bold 14px "Trebuchet MS", sans-serif; color: var(--p4); }
+  .lb .photo { width: 32px; flex-shrink: 0; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(40, 0, 80, .35); }
+  .lb .who { min-width: 0; flex: 1; line-height: 1.25; }
+  .lb .nm { display: block; font-weight: bold; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lb .wins { font-size: 10px; color: var(--muted); }
+  .lb li.lb-empty { display: block; background: none; padding: 0; font-size: 11px; color: var(--muted); }
+  .lb li.flash { animation: flash 1.6s ease-out; }
+  @keyframes flash { 0%, 30% { background: #fff1a8; box-shadow: inset 0 0 0 2px var(--gold); } }
+
   /* ---------- Lateral ---------- */
   .faces { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
   .faces .photo { border: 2px solid #fff; box-shadow: 0 1px 3px rgba(40, 0, 80, .35); }
@@ -273,6 +288,7 @@
             <span class="polaroid"><span class="photo"><img id="cimg" alt=""></span><span class="cap" id="cname"></span></span>
           </div>
           <div class="champ-user" id="cuser"></div>
+          <p class="vote" id="vote"></p>
           <fieldset id="vbox">
             <legend>Fue eliminando a</legend>
             <div class="victims" id="victims"></div>
@@ -295,6 +311,10 @@
     </div>
 
     <aside class="side">
+      <section class="box">
+        <h2>🏆 Los más favoritos</h2>
+        <div class="in"><ol class="lb" id="lb"><li class="lb-empty">Cargando…</li></ol></div>
+      </section>
       <section class="box">
         <h2>Los PNDJs <small id="total"></small></h2>
         <div class="in"><div class="faces" id="faces"></div></div>
@@ -593,6 +613,66 @@ function finish(champ) {
   S.champ = champ;
   show('end');
   scrollToBox('end');
+  sendWin(champ);
+}
+
+// ---------- Leaderboard ----------
+const LB_API = 'https://pndjs-leaderboard.pndjsamigazos.workers.dev'; // Worker de Cloudflare (carpeta worker/)
+const RANKS = ['🥇', '🥈', '🥉', '4', '5'];
+
+function lbMessage(text) {
+  const list = $('lb'); list.textContent = '';
+  const li = document.createElement('li'); li.className = 'lb-empty'; li.textContent = text;
+  list.append(li);
+}
+function renderLeaderboard(top, highlightId) {
+  const byId = new Map(members.map((m) => [m.id, m]));
+  const rows = (top || []).filter((r) => byId.has(r.id)).slice(0, 5);
+  if (!rows.length) return lbMessage('Todavía no hay votos. ¡Termina una partida para estrenar la tabla!');
+  const list = $('lb'); list.textContent = '';
+  rows.forEach((r, i) => {
+    const m = byId.get(r.id);
+    const li = document.createElement('li');
+    if (r.id === highlightId) li.className = 'flash';
+    const rank = document.createElement('span'); rank.className = 'rank'; rank.textContent = RANKS[i];
+    const who = document.createElement('span'); who.className = 'who';
+    const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = m.name; nm.title = m.name;
+    const wins = document.createElement('span'); wins.className = 'wins';
+    wins.textContent = r.wins === 1 ? '1 vez favorito' : `${r.wins} veces favorito`;
+    who.append(nm, wins);
+    li.append(rank, photo(m), who);
+    list.append(li);
+  });
+}
+async function loadLeaderboard() {
+  if (!LB_API) return lbMessage('Muy pronto…');
+  try {
+    const r = await fetch(`${LB_API}/leaderboard`);
+    if (!r.ok) throw new Error(r.status);
+    renderLeaderboard((await r.json()).top);
+  } catch {
+    lbMessage('No se pudo cargar la tabla.');
+  }
+}
+async function sendWin(champ) {
+  $('vote').textContent = '';
+  if (!LB_API) return;
+  $('vote').textContent = 'Guardando tu voto…';
+  try {
+    const r = await fetch(`${LB_API}/win`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: champ.id }),
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error);
+    renderLeaderboard(d.top, champ.id);
+    $('vote').textContent = d.counted
+      ? `¡Tu voto para ${champ.name} se ha sumado a la tabla! 🏆`
+      : `Ya habías votado a ${champ.name} desde esta conexión, así que esta vez no suma.`;
+  } catch {
+    $('vote').textContent = 'No se pudo guardar el voto.';
+  }
 }
 
 $('a').onclick = () => pick(0);
@@ -622,6 +702,7 @@ document.addEventListener('keydown', (e) => {
     return show('msg');
   }
   renderSide();
+  loadLeaderboard();
   if (members.length < 2) {
     $('msgtext').textContent = 'Hacen falta al menos 2 PNDJs para jugar.';
     return show('msg');

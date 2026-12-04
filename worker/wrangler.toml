@@ -1,0 +1,8 @@
+name = "pndjs-leaderboard"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "pndjs-leaderboard"
+database_id = "c6dbcaf9-80eb-4a20-a133-628e2fdc02b1"
