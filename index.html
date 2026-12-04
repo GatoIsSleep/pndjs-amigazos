@@ -49,7 +49,7 @@
 
   .ticker { overflow: hidden; white-space: nowrap; padding: 5px 0; font-weight: bold; font-size: 12px; color: var(--p4);
             background: linear-gradient(#f6efff, #ddc8f5); border-bottom: 1px solid var(--line); }
-  .ticker .track { display: inline-block; padding-left: 100%; animation: tick 28s linear infinite; }
+  .ticker .track { display: inline-block; padding-left: 100%; }
   @keyframes tick { to { transform: translateX(-100%); } }
 
   .cols { display: grid; grid-template-columns: minmax(0, 1fr) 230px; gap: 18px; padding: 18px;
@@ -135,6 +135,24 @@
         border: 3px solid #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, .4); }
   .hint { text-align: center; font-size: 11px; color: var(--muted); margin: 18px 0 0; }
 
+  /* ---------- Caída y fuego ---------- */
+  .falling { position: fixed; margin: 0; z-index: 1000; pointer-events: none; will-change: transform, filter; }
+  .fire { position: fixed; bottom: 0; z-index: 1001; pointer-events: none; transform-origin: 50% 100%; }
+  .fire::before { content: ""; position: absolute; left: -20%; right: -20%; bottom: -25%; height: 75%; border-radius: 50%;
+                  background: radial-gradient(ellipse at 50% 70%, rgba(255, 200, 70, .95), rgba(255, 100, 0, .6) 40%, rgba(255, 40, 0, 0) 70%);
+                  filter: blur(8px); }
+  .flame { position: absolute; transform-origin: 50% 100%; animation: flicker .18s ease-in-out infinite alternate; }
+  .flame::before { content: ""; position: absolute; inset: 0; border-radius: 50% 0 50% 50%; transform: rotate(-45deg);
+                   background: radial-gradient(circle at 38% 62%, #fffbe0 0 12%, #ffd23f 28%, #ff8a00 52%, #e8320a 78%, #a80f08);
+                   box-shadow: 0 0 22px rgba(255, 120, 0, .85); }
+  .flame.core { mix-blend-mode: screen; }
+  .flame.core::before { box-shadow: none;
+                        background: radial-gradient(circle at 38% 62%, #fff 0 15%, #fff3a0 35%, #ffc430 60%, rgba(255, 150, 0, 0) 85%); }
+  @keyframes flicker { from { transform: scale(1, 1.35) translateX(0); } to { transform: scale(.86, 1.6) translateX(3px); } }
+  .spark { position: absolute; bottom: 25%; width: 5px; height: 5px; border-radius: 50%; background: #ffe680;
+           box-shadow: 0 0 6px #ff9a00; animation: rise .8s ease-out infinite; }
+  @keyframes rise { from { transform: translate(0, 0); opacity: 1; } to { transform: translate(var(--dx), var(--dy)); opacity: 0; } }
+
   /* ---------- Ganador ---------- */
   .winner h3 { margin: 4px 0 6px; font: bold 26px "Trebuchet MS", sans-serif; color: var(--p3);
                text-shadow: 0 1px 0 #fff, 0 2px 0 var(--line); }
@@ -180,7 +198,7 @@
     .hint { display: none; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .ticker .track, .burst, .progress > div { animation: none; }
+    .burst, .progress > div { animation: none; }
     .ticker .track { padding-left: 12px; }
   }
 </style>
@@ -284,6 +302,8 @@
 <script>
 const $ = (id) => document.getElementById(id);
 const FALLBACK = 'https://cdn.discordapp.com/embed/avatars/0.png';
+const REDUCE = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const FALL_MS = 2000;
 let members = [];
 let size = 0;
 let S = null;          // estado de la partida
@@ -336,7 +356,7 @@ function renderSide() {
   }
 }
 
-// ---------- Franja de mensajes (se barajan en cada vuelta) ----------
+// ---------- Franja de mensajes: uno cada vez, al azar ----------
 const MENSAJES = [
   'Yortu webonazoo',
   'Crisnat deja de jugar PEAK por favor',
@@ -344,9 +364,23 @@ const MENSAJES = [
   'lu mi dibujo',
   'marvel rivals te odio',
 ];
-function fillTicker() { $('ticker').textContent = '★ ' + shuffle(MENSAJES).join(' ★ ') + ' ★'; }
-$('ticker').addEventListener('animationiteration', fillTicker);
-fillTicker();
+const TICKER_SPEED = 110; // píxeles por segundo
+let lastMsg = '';
+function nextTicker() {
+  const track = $('ticker');
+  let m;
+  do { m = MENSAJES[Math.floor(Math.random() * MENSAJES.length)]; } while (MENSAJES.length > 1 && m === lastMsg);
+  lastMsg = m;
+  track.textContent = `★ ${m} ★`;
+  if (REDUCE) return;
+  // Reinicia la animación: entra por la derecha y sale entera por la izquierda
+  track.style.animation = 'none';
+  void track.offsetWidth;
+  track.style.animation = `tick ${track.offsetWidth / TICKER_SPEED}s linear 1 forwards`;
+}
+$('ticker').addEventListener('animationend', nextTicker);
+if (REDUCE) { $('ticker').style.paddingLeft = '12px'; setInterval(nextTicker, 5000); }
+nextTicker();
 
 // ---------- Inicio ----------
 function renderStart() {
@@ -393,6 +427,7 @@ function nextMatch() {
   ['a', 'b'].forEach((k, idx) => {
     const el = $(k), m = pair[idx];
     el.classList.remove('won', 'lost');
+    el.style.visibility = '';
     setImg(el.querySelector('img'), m.avatar);
     el.querySelector('.cap').textContent = m.name;
     el.querySelector('.user').textContent = '@' + m.username;
@@ -405,11 +440,105 @@ function pick(idx) {
   busy = true;
   history.push(JSON.stringify(S));
   const win = S.round[S.i + idx], lose = S.round[S.i + 1 - idx];
-  $(idx ? 'b' : 'a').classList.add('won');
-  $(idx ? 'a' : 'b').classList.add('lost');
+  const winBtn = $(idx ? 'b' : 'a'), loseBtn = $(idx ? 'a' : 'b');
+  winBtn.classList.add('won');
   (S.beaten[win.id] ||= []).push(lose);
   S.winners.push(win); S.i += 2; S.done++;
-  setTimeout(() => { busy = false; nextMatch(); }, 420);
+  $('undo').disabled = true;
+  const game = S;
+  const done = () => {
+    busy = false;
+    if (S === game && !$('game').classList.contains('hidden')) nextMatch();
+  };
+  if (REDUCE) { loseBtn.classList.add('lost'); setTimeout(done, 450); return; }
+  // El perdedor cae hacia su lado: el de la izquierda a la izquierda, el de la derecha a la derecha
+  burn(loseBtn, idx ? -1 : 1).then(done);
+}
+
+// El perdedor cae fuera de la pantalla y el fuego se lo traga
+function burn(btn, dir) {
+  const card = btn.querySelector('.polaroid');
+  const rect = card.getBoundingClientRect();
+  const w = card.offsetWidth, h = card.offsetHeight;
+  const cx = rect.left + rect.width / 2, cy = rect.top + rect.height / 2;
+  const top = cy - h / 2;
+  const r0 = dir < 0 ? -3 : 3;
+  const dx = dir * 40;
+  const dy1 = Math.max(innerHeight - h * 0.5 - top, 60);   // casi saliendo por abajo
+  const dy2 = Math.max(innerHeight + h * 0.3 - top, dy1 + h); // ya fuera
+
+  const clone = card.cloneNode(true);
+  clone.classList.add('falling');
+  Object.assign(clone.style, { left: `${cx - w / 2}px`, top: `${top}px`, width: `${w}px`, height: `${h}px` });
+  document.body.append(clone);
+  btn.style.visibility = 'hidden';
+
+  const fall = clone.animate([
+    { offset: 0, transform: `translate(0, 0) rotate(${r0}deg)`, filter: 'none', opacity: 1, easing: 'ease-out' },
+    { offset: .1, transform: `translate(${dx * .1}px, -18px) rotate(${r0 - dir * 4}deg)`, filter: 'none', opacity: 1,
+      easing: 'cubic-bezier(.45, 0, .95, .55)' },
+    { offset: .62, transform: `translate(${dx}px, ${dy1}px) rotate(${r0 + dir * 30}deg)`, filter: 'none', opacity: 1 },
+    { offset: .8, transform: `translate(${dx * 1.1}px, ${dy1 + h * .25}px) rotate(${r0 + dir * 36}deg) scale(.85)`,
+      filter: 'brightness(.55) sepia(1) saturate(4) hue-rotate(-25deg)', opacity: .85 },
+    { offset: 1, transform: `translate(${dx * 1.2}px, ${dy2}px) rotate(${r0 + dir * 42}deg) scale(.55)`,
+      filter: 'brightness(0)', opacity: 0 },
+  ], { duration: FALL_MS, fill: 'forwards' });
+
+  const fw = Math.max(w * 1.8, 170);
+  const fh = Math.min(Math.max(h * 1.1, 150), innerHeight * .55);
+  const fire = makeFire(fw, fh);
+  fire.style.left = `${cx + dx - fw / 2}px`;
+  document.body.append(fire);
+  fire.animate([
+    { offset: 0, opacity: 0, transform: 'scaleY(.1)' },
+    { offset: .5, opacity: 0, transform: 'scaleY(.1)' },
+    { offset: .6, opacity: 1, transform: 'scaleY(1.2)' },
+    { offset: .7, opacity: 1, transform: 'scaleY(.95)' },
+    { offset: .88, opacity: 1, transform: 'scaleY(1.05)' },
+    { offset: 1, opacity: 0, transform: 'scaleY(.3)' },
+  ], { duration: FALL_MS, fill: 'forwards' });
+
+  return fall.finished.then(() => { clone.remove(); fire.remove(); });
+}
+
+function makeFire(fw, fh) {
+  const fire = document.createElement('div');
+  fire.className = 'fire';
+  Object.assign(fire.style, { width: `${fw}px`, height: `${fh}px` });
+  const n = 9;
+  const flames = [];
+  for (let i = 0; i < n; i++) {
+    const center = 1 - Math.abs(i - (n - 1) / 2) / ((n - 1) / 2); // 0 en los bordes, 1 en el centro
+    const s = fw * (0.2 + 0.2 * center) * (0.85 + Math.random() * 0.3);
+    const x = (i / (n - 1)) * (fw - s) + (Math.random() - 0.5) * fw * 0.08;
+    flames.push({ center, s, x, core: false });
+    // Núcleo brillante en las llamas centrales
+    if (center > 0.3) flames.push({ center: center + 0.01, s: s * 0.6, x: x + s * 0.2, core: true });
+  }
+  // Las del centro, delante; los núcleos, encima de todo
+  flames.sort((a, b) => (a.core - b.core) || (a.center - b.center));
+  for (const { center, s, x, core } of flames) {
+    const f = document.createElement('div');
+    f.className = core ? 'flame core' : 'flame';
+    Object.assign(f.style, {
+      width: `${s}px`, height: `${s}px`,
+      left: `${x}px`,
+      bottom: `${-s * 0.3 + center * fh * 0.1}px`,
+      animationDuration: `${0.1 + Math.random() * 0.12}s`,
+      animationDelay: `${-Math.random()}s`,
+    });
+    fire.append(f);
+  }
+  for (let i = 0; i < 8; i++) {
+    const sp = document.createElement('div');
+    sp.className = 'spark';
+    sp.style.left = `${15 + Math.random() * 70}%`;
+    sp.style.setProperty('--dx', `${Math.random() * 60 - 30}px`);
+    sp.style.setProperty('--dy', `${-fh * (0.8 + Math.random() * 0.6)}px`);
+    sp.style.animationDelay = `${-Math.random() * 0.8}s`;
+    fire.append(sp);
+  }
+  return fire;
 }
 
 function undo() {
