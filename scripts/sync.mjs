@@ -1,20 +1,20 @@
-// Descarga la lista de miembros del servidor (nombre + foto actual) a data/members.json
+// la foto animada del wbnazo de jesus
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const TOKEN = process.env.DISCORD_TOKEN;
 const GUILD = process.env.GUILD_ID;
-const ROLE = process.env.ROLE_ID || ''; // opcional: solo miembros con este rol
+const ROLE = process.env.ROLE_ID || ''; 
 
-// Usuarios que NO salen en el juego
+// malditas multicuentas
 const EXCLUDE = new Set([
   '678344927997853742',  // Sapphire
   '1500635475189436496', // GatoBot
   '467487801613746227',  // kam
   '963508879008870420',  // Yoti
 ]);
-// Usuarios que salen aunque no estén en el servidor (se usa su perfil global)
+// Usuarios que salen aunque no estén en el servidor (mavie)
 const EXTRA = [
   '1245218932890140726',
 ];
@@ -56,10 +56,8 @@ async function fetchMembers() {
   return all;
 }
 
-// Las fotos animadas tienen un hash que empieza por "a_": se piden como GIF para que se muevan
 const file = (hash) => `${hash}.${hash.startsWith('a_') ? 'gif' : 'webp'}?size=256`;
 
-// Foto efectiva: la del servidor si existe, si no la global, si no la por defecto
 function avatarOf(m) {
   const id = m.user.id;
   if (m.avatar) return `https://cdn.discordapp.com/guilds/${GUILD}/users/${id}/avatars/${file(m.avatar)}`;
