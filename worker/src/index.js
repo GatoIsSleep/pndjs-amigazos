@@ -43,9 +43,11 @@ async function desdeGitHub() {
 async function miembros(env) {
   const row = await env.DB.prepare('SELECT v, t FROM cache WHERE k = ?').bind('miembros').first();
   if (row && Date.now() - row.t < FRESCO) return JSON.parse(row.v);
+  if (!env.DISCORD_TOKEN || !env.GUILD_ID) console.warn('Falta DISCORD_TOKEN o GUILD_ID: se usa la copia de GitHub');
   if (env.DISCORD_TOKEN && env.GUILD_ID) {
     try {
       const list = await leerMiembros({ token: env.DISCORD_TOKEN, guild: env.GUILD_ID, role: env.ROLE_ID || '' });
+      console.log(`Discord: ${list.length} miembros`);
       if (list.length) {
         await env.DB.prepare('INSERT OR REPLACE INTO cache (k, v, t) VALUES (?, ?, ?)')
           .bind('miembros', JSON.stringify(list), Date.now()).run();
