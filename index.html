@@ -37,7 +37,7 @@
 
   /* ---------- Marco general ---------- */
   #wrap { max-width: 860px; margin: 0 auto; background: #fff; border: 1px solid var(--p5); border-radius: 10px;
-          overflow: hidden; box-shadow: 0 0 0 4px rgba(255, 255, 255, .08), 0 10px 40px rgba(0, 0, 0, .6); }
+          overflow: clip; box-shadow: 0 0 0 4px rgba(255, 255, 255, .08), 0 10px 40px rgba(0, 0, 0, .6); }
 
   header { position: relative; padding: 22px 120px 20px 24px; color: #fff; border-bottom: 1px solid var(--p5);
            background: linear-gradient(#b46ff0 0%, #8f3fdc 48%, #7a28c8 52%, #5a169e 100%); }
@@ -210,6 +210,75 @@
            font-weight: bold; opacity: 0; transition: opacity .2s; pointer-events: none; }
   .toast.show { opacity: 1; }
 
+  /* ---------- Modo de juego ---------- */
+  .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .mode { display: flex; gap: 8px; align-items: flex-start; padding: 9px 10px; border: 1px solid var(--line); border-radius: 6px;
+          cursor: pointer; background: #fbf8ff; line-height: 1.35; }
+  .mode:has(input:checked) { border-color: var(--p3); background: #f1e6ff; box-shadow: 0 0 0 2px rgba(122, 43, 201, .25); }
+  .mode b { display: block; color: var(--p4); }
+  .mode small { color: var(--muted); font-size: 11px; }
+  .mode input { margin-top: 3px; }
+  select { font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; background: #fff; color: var(--ink); }
+
+  /* ---------- Juegos del Hambre ---------- */
+  .hg-sub { font-style: italic; color: var(--p4); text-align: center; }
+  .hg-events { display: grid; gap: 8px; margin-bottom: 4px; }
+  .hg-ev { display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: #fff; border: 1px solid #e3d6f2;
+           border-left: 4px solid var(--p3); border-radius: 6px; animation: evIn .35s ease-out both; }
+  .hg-ev.fatal { border-left-color: #d81b45; background: #fff6f8; }
+  .hg-ev p { margin: 0; }
+  .hg-ev b { color: var(--p4); }
+  .hg-ev.fatal b { color: #a3102f; }
+  @keyframes evIn { from { opacity: 0; transform: translateY(6px); } }
+  .hg-faces { display: flex; gap: 4px; flex-shrink: 0; }
+  .hg-face { width: 40px; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(40, 0, 80, .35); }
+  .hg-face.dead img, .mini.dead img { filter: grayscale(1) brightness(.95) contrast(.9); }
+  .hg-face.dead { border-color: #d81b45; }
+  .hg-face.dead::after, .mini.dead .photo::after { content: "✖"; display: grid; place-items: center; color: #ff2a4f;
+           font: bold 22px Verdana, sans-serif; background: rgba(255, 255, 255, .15); text-shadow: 0 0 3px #fff, 0 1px 2px rgba(0, 0, 0, .6); }
+  .hg-none { text-align: center; color: var(--muted); }
+  .hg-intro, .hg-fallen { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; padding: 6px 0; }
+  .hg-fallen .mini { width: 78px; }
+  .mini small { display: block; font-size: 9px; color: #a3102f; text-align: center; padding-bottom: 3px;
+                white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hg-tributes { margin: 16px 0 0; }
+  .hg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); gap: 5px; }
+  .hg-grid .hg-face { width: auto; }
+  .hg-grid .hg-face.dead { opacity: .55; }
+  #hgNext { min-width: 220px; }
+  #hg { overflow: clip; }
+  .hg-actions { position: sticky; bottom: 0; z-index: 5; margin: 12px -14px 0; padding: 10px 14px;
+                background: linear-gradient(rgba(251, 248, 255, 0), #fbf8ff 30%); }
+
+  .hg-winners { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 30px; margin: 10px 0 6px; }
+  .hg-win { position: relative; width: 250px; height: 250px; display: grid; place-items: center; }
+  .hg-winners.many .hg-win { width: 200px; height: 200px; }
+  .hg-win .aura { position: absolute; inset: 14px; border-radius: 50%;
+                  background: radial-gradient(circle, rgba(255, 230, 120, .95) 0 30%, rgba(255, 210, 63, .55) 50%, rgba(255, 95, 184, .25) 66%, transparent 71%);
+                  animation: aura 1.6s ease-in-out infinite; }
+  .hg-win .rays { position: absolute; inset: 0; border-radius: 50%; animation: spin 14s linear infinite; opacity: .8;
+                  background: repeating-conic-gradient(rgba(255, 210, 63, .7) 0 8deg, transparent 8deg 22deg);
+                  -webkit-mask: radial-gradient(circle, #000 35%, transparent 70%); mask: radial-gradient(circle, #000 35%, transparent 70%); }
+  @keyframes aura { 50% { transform: scale(1.08); filter: brightness(1.2); } }
+  .hg-win .polaroid { position: relative; width: 150px; transform: rotate(-2deg); box-shadow: 0 0 0 3px var(--gold), 0 0 30px var(--gold); }
+  .hg-winners.many .polaroid { width: 120px; }
+  .hg-win .cap { white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
+  .hg-win .crown { top: 0; left: 30px; }
+  .hg-win .weapon { position: absolute; top: 50%; left: 50%; font-size: 40px; line-height: 1; margin: -20px 0 0 -20px;
+                    filter: drop-shadow(0 0 8px #fff) drop-shadow(0 2px 2px rgba(0, 0, 0, .4)); animation: orbit 3.2s linear infinite; }
+  .hg-winners.many .weapon { font-size: 30px; }
+  @keyframes orbit { from { transform: rotate(0deg) translateX(118px) rotate(90deg); }
+                     to { transform: rotate(360deg) translateX(118px) rotate(450deg); } }
+  .hg-winners.many .weapon { animation-name: orbitSm; }
+  @keyframes orbitSm { from { transform: rotate(0deg) translateX(94px) rotate(90deg); }
+                       to { transform: rotate(360deg) translateX(94px) rotate(450deg); } }
+  .hg-stats { color: var(--muted); margin: 6px 0 14px; }
+  .kills { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; text-align: left; }
+  .kills li { display: flex; align-items: center; gap: 8px; }
+  .kills .photo { width: 28px; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(40, 0, 80, .35); }
+  .vbar { max-width: 360px; margin: 14px auto 0; }
+  .vmsg { min-height: 1.2em; margin: 8px 0 0; font-weight: bold; color: var(--p4); font-size: 12px; }
+
   @media (max-width: 700px) {
     body { padding: 0; }
     #wrap { border-radius: 0; border-width: 0; }
@@ -224,9 +293,12 @@
     .polaroid { padding: 5px 5px 0; }
     .cap { font-size: 13px; padding: 5px 2px 7px; }
     .hint { display: none; }
+    .modes { grid-template-columns: 1fr; }
+    .hg-face { width: 34px; }
+    .hg-ev { flex-direction: column; align-items: flex-start; gap: 6px; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .burst, .progress > div { animation: none; }
+    .burst, .progress > div, .hg-win .aura, .hg-win .rays, .hg-win .weapon, .hg-ev { animation: none; }
     .ticker .track { padding-left: 12px; }
   }
 </style>
@@ -235,7 +307,7 @@
 <div id="wrap">
   <header>
     <h1 class="logo">¿A qué <span>PNDJ</span> prefieres?</h1>
-    <p class="tagline">Elige entre dos PNDJs hasta que solo quede uno.</p>
+    <p class="tagline">Elige entre dos PNDJs hasta que solo quede uno… o mándalos a los Juegos del Hambre.</p>
     <div class="beta" aria-hidden="true">BETA</div>
   </header>
 
@@ -246,10 +318,29 @@
       <section class="box" id="start">
         <h2>¡Bienvenido!</h2>
         <div class="in">
-          <p>Te vamos a enseñar a los PNDJs de dos en dos. Tú eliges con cuál te quedas y el otro queda <b>eliminado</b>. Así, ronda a ronda, hasta descubrir a tu PNDJ favorito.</p>
+          <fieldset>
+            <legend>Modo de juego</legend>
+            <div class="modes">
+              <label class="mode"><input type="radio" name="mode" value="duelo">
+                <span><b>⚔️ ¿A qué PNDJ prefieres?</b><small>Te enseñamos a los PNDJs de dos en dos y tú eliges con cuál te quedas, hasta descubrir a tu favorito.</small></span></label>
+              <label class="mode"><input type="radio" name="mode" value="hambre">
+                <span><b>🔥 Juegos del Hambre</b><small>Los PNDJs entran en la arena: alianzas, suministros, peleas y desastres, día a día, hasta que gane uno.</small></span></label>
+            </div>
+          </fieldset>
           <fieldset>
             <legend>¿Cuántos participan?</legend>
             <div class="radios" id="sizes"></div>
+          </fieldset>
+          <fieldset id="condBox" class="hidden">
+            <legend>Condición de victoria</legend>
+            <select id="cond" aria-label="Condición de victoria">
+              <option value="last1">Último en pie</option>
+              <option value="last2">Los 2 últimos en pie</option>
+              <option value="last3">Los 3 últimos en pie</option>
+              <option value="d3">Al final del día 3, quien más elimine</option>
+              <option value="d5">Al final del día 5, quien más elimine</option>
+              <option value="d7">Al final del día 7, quien más elimine</option>
+            </select>
           </fieldset>
           <div class="center"><button class="btn big" id="go">¡A jugar! »</button></div>
         </div>
@@ -300,6 +391,43 @@
         </div>
       </section>
 
+      <section class="box hidden" id="hg">
+        <h2><span id="hgTitle">Los tributos</span><small id="hgCount"></small></h2>
+        <div class="in">
+          <p class="hg-sub" id="hgSub"></p>
+          <div class="hg-events" id="hgEvents"></div>
+          <div class="actions hg-actions">
+            <button class="btn grey" id="hgQuit">Salir</button>
+            <button class="btn big" id="hgNext">Continuar »</button>
+          </div>
+          <p class="hint">Truco: pulsa Enter o → para avanzar.</p>
+          <fieldset class="hg-tributes">
+            <legend>Tributos</legend>
+            <div class="hg-grid" id="hgGrid"></div>
+          </fieldset>
+        </div>
+      </section>
+
+      <section class="box hidden" id="hgEnd">
+        <h2>¡Fin de los Juegos del Hambre!</h2>
+        <div class="in center winner">
+          <h3 id="hgEndTitle"></h3>
+          <div class="hg-winners" id="hgWinners"></div>
+          <p class="hg-stats" id="hgStats"></p>
+          <fieldset id="hgKillBox">
+            <legend>Más eliminaciones</legend>
+            <ol class="kills" id="hgKills"></ol>
+          </fieldset>
+          <div class="actions">
+            <button class="btn" id="hgVideo">🎬 Exportar vídeo MP4</button>
+            <button class="btn" id="hgShare">Copiar resultado</button>
+            <button class="btn grey" id="hgAgain">Jugar otra vez</button>
+          </div>
+          <div class="vbar hidden" id="hgVideoBar"><div class="progress"><div id="hgVideoFill"></div></div></div>
+          <p class="vmsg" id="hgVideoMsg" role="status"></p>
+        </div>
+      </section>
+
       <div class="idle hidden" id="idle" aria-hidden="true">
         <img src="https://media.tenor.com/mQt6aO1o8gAAAAAi/sonic-hedgehog.gif" alt="">
       </div>
@@ -323,9 +451,9 @@
         <h2>¿Cómo se juega?</h2>
         <div class="in">
           <ol>
-            <li>Elige cuántos PNDJs participan.</li>
-            <li>Pulsa sobre tu favorito de cada pareja.</li>
-            <li>El último que quede en pie es tu PNDJ favorito.</li>
+            <li>Elige el modo y cuántos PNDJs participan.</li>
+            <li><b>Duelos:</b> pulsa sobre tu favorito de cada pareja hasta que quede uno.</li>
+            <li><b>Juegos del Hambre:</b> pulsa Continuar para pasar la mañana, la tarde y la noche de cada día hasta que haya ganador. Al final puedes bajar el vídeo resumen.</li>
           </ol>
         </div>
       </section>
@@ -359,7 +487,7 @@ function photo(m) {
   return wrap;
 }
 function show(id) {
-  for (const s of ['start', 'game', 'end', 'msg']) $(s).classList.toggle('hidden', s !== id);
+  for (const s of ['start', 'game', 'end', 'hg', 'hgEnd', 'msg']) $(s).classList.toggle('hidden', s !== id);
   if (id !== 'game') hideIdle();
 }
 
@@ -441,6 +569,20 @@ if (REDUCE) { $('ticker').style.paddingLeft = '12px'; setInterval(nextTicker, 50
 nextTicker();
 
 // ---------- Inicio ----------
+let mode = 'duelo';
+try { if (localStorage.getItem('pndj-modo') === 'hambre') mode = 'hambre'; } catch { /* sin almacenamiento */ }
+function setMode(m) {
+  mode = m;
+  try { localStorage.setItem('pndj-modo', m); } catch { /* sin almacenamiento */ }
+  $('condBox').classList.toggle('hidden', m !== 'hambre');
+  $('go').textContent = m === 'hambre' ? '¡Que empiecen los Juegos! »' : '¡A jugar! »';
+}
+for (const r of document.querySelectorAll('input[name="mode"]')) {
+  r.checked = r.value === mode;
+  r.onchange = () => setMode(r.value);
+}
+setMode(mode);
+
 function renderStart() {
   const opts = [4, 8, 16, 32, 64].filter((n) => n < members.length);
   opts.push(members.length);
@@ -459,6 +601,7 @@ function renderStart() {
 
 // ---------- Partida ----------
 function startGame() {
+  if (mode === 'hambre') return HG.start(shuffle(members).slice(0, size), $('cond').value);
   const players = shuffle(members).slice(0, size);
   S = { round: players, i: 0, winners: [], beaten: {}, total: players.length - 1, done: 0 };
   nextMatch();
@@ -713,5 +856,7 @@ document.addEventListener('keydown', (e) => {
   renderStart();
 })();
 </script>
+<script src="eventos.js"></script>
+<script src="hambre.js"></script>
 </body>
 </html>
