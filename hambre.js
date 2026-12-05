@@ -79,7 +79,7 @@ const HG = (() => {
     for (const t of rasgos) for (const [k, v] of Object.entries(RASGOS[t.id].st || {})) base[k] += v * t.mult;
     const p = {
       i, m, azar: !a, rasgos, base, mod: Object.fromEntries(CORE.map((k) => [k, 0])),
-      salud: 100, hambre: 10, items: {}, est: {}, allies: new Set(),
+      salud: 100, hambre: 10, items: {}, est: {}, allies: new Set(), enemigos: new Set(), vengar: new Set(),
       alive: true, kills: 0, diedDay: 0, by: null, causa: '',
     };
     p.start = eff(p);
@@ -94,7 +94,7 @@ const HG = (() => {
     for (const [id, c] of Object.entries(p.items)) if (c) for (const [k, v] of Object.entries(OBJETOS[id].st || {})) e[k] += v;
     if (p.hambre >= 75) { e.vel -= 2; e.fuerza -= 1; } else if (p.hambre >= 50) e.vel -= 1;
     if (p.salud < 35) { e.vel -= 1; e.fuerza -= 1; }
-    for (const k of CORE) e[k] = clamp(Math.round(e[k] * 2) / 2, 0, 12);
+    for (const k of CORE) e[k] = clamp(Math.round(e[k]), 0, 10);
     e.salud = Math.round(p.salud); e.hambre = Math.round(p.hambre);
     return e;
   }
@@ -129,7 +129,7 @@ const HG = (() => {
   function vulnerability(q, killers, ctx) {
     const e = eff(q);
     let w = risk(q, ['pelea', ...ctx]) * (1 + (100 - q.salud) / 80) *
-            clamp(1 - (e.sigilo - 5) * .08, .3, 2) * clamp(1 - (e.vel - 5) * .05, .4, 1.6);
+            clamp(1 - (e.sigilo - 5) * .08, .3, 2) * clamp(1 - (e.vel - 5) * .05, .4, 1.6) * (1 + .5 * lvl(q, 'cojera'));
     if (killers.some((k) => k.allies.has(q))) w *= killers.some((k) => tx(k, 'betray') > 0 || lvl(k, 'traidor')) ? .5 : .1;
     for (const a of q.allies) if (a.alive) w *= 1 - clamp(tx(a, 'leader'), 0, .6);
     return Math.max(w, .02);
@@ -225,6 +225,29 @@ const HG = (() => {
     v.allies = new Set();
     G.days[G.day - 1].fallen.push(v);
   }
+  // Tipo de muerte (para la animación del vídeo)
+  function deathTipo(ev, killed) {
+    const t = new Set(ev.tags);
+    if (/mina|explos/i.test(ev.text)) return 'explosion';
+    if (killed) {
+      for (const k of ['distancia', 'fuego', 'agua', 'veneno', 'trampa', 'caida', 'bestia']) if (t.has(k)) return k;
+      return 'pelea';
+    }
+    for (const k of ['caida', 'agua', 'fuego', 'veneno', 'bestia', 'avispas', 'gas', 'frio', 'acido', 'trampa', 'hambre', 'herida']) if (t.has(k)) return k;
+    return 'otro';
+  }
+  // {k} acaba con {v}: racha, adrenalina, traición si eran aliados y sed de venganza en sus aliados
+  function murder(k, v, T, tipo) {
+    k.kills++; addEst(k, 'asesino', 1); addEst(k, 'adrenalina', 1);
+    if (k.allies.has(v)) {
+      addEst(k, 'traidor', 1);
+      T.note(`🗡️ ${k.m.name} traiciona a su aliado ${v.m.name}`);
+      for (const a of v.allies) if (a.alive && a !== k) { T.touch(a); addEst(a, 'desconfianza', 1); }
+    }
+    for (const a of v.allies) if (a.alive && a !== k) { T.touch(a); addEst(a, 'venganza', 1); a.vengar.add(k); }
+    v._tipo = tipo || 'pelea';
+    kill(v, [k], '');
+  }
   function applyDeaths(ev, ps, T) {
     for (const d of ev.deaths) {
       const v = ps[d], k = ev.kills.find((x) => x.victim === d);
@@ -239,7 +262,8 @@ const HG = (() => {
           }
         }
       }
-      for (const a of v.allies) if (a.alive && !(ks || []).includes(a)) { T.touch(a); addEst(a, 'venganza', 1); }
+      for (const a of v.allies) if (a.alive && !(ks || []).includes(a)) { T.touch(a); addEst(a, 'venganza', 1); (ks || []).forEach((k) => a.vengar.add(k)); }
+      v._tipo = deathTipo(ev, !!ks);
       kill(v, ks, '');
     }
     applyEff(ev, ps, T);
@@ -276,24 +300,27 @@ const HG = (() => {
   }
   function record(tpl, ps, fn, extra = {}) {
     const touched = new Map(), notes = [];
-    const T = { touch: (q) => { if (!touched.has(q)) touched.set(q, { s: snap(q), alive: q.alive }); }, note: (n) => notes.push(n), causa: '' };
+    const T = { touch: (q) => { if (!touched.has(q)) touched.set(q, { s: snap(q), alive: q.alive }); }, note: (n) => notes.push(n), causa: '', tipo: '' };
     ps.forEach(T.touch);
     fn(T);
     for (const [q, t] of touched) {
       if (!q.alive) continue;
       mind(q);
       if (q.salud <= 0) {
-        if (alive().length > G.target) kill(q, null, T.causa || 'por sus heridas'); else q.salud = 1;
+        if (alive().length > G.target) { q._tipo = T.tipo || 'herida'; kill(q, null, T.causa || 'por sus heridas'); } else q.salud = 1;
       }
     }
     const dead = [...touched].filter(([q, t]) => t.alive && !q.alive).map(([q]) => q);
     const fx = [...touched].filter(([q]) => q.alive).map(([q, t]) => ({ p: q, c: chips(q, t.s) })).filter((x) => x.c.length);
-    return { tpl, ps, text: plain(tpl, ps), dead, fx, notes, kind: 'ev', ...extra };
+    const text = plain(tpl, ps);
+    for (const q of dead) q.muerte = { tipo: q._tipo || 'otro', texto: text, fase: G.ph.title };
+    return { tpl, ps, text, dead, fx, notes, kind: 'ev', ...extra };
   }
 
   // ---------- Al empezar cada fase: hambre, curas y heridas ----------
   const DMG_TXT = { hambre: 'se está muriendo de hambre', herida: 'sangra por su herida', quemaduras: 'sufre por sus quemaduras',
                     hipotermia: 'tiembla de frío', intoxicacion: 'vomita todo lo que comió' };
+  const TIPO_PASIVO = { hambre: 'hambre', herida: 'herida', quemaduras: 'fuego', hipotermia: 'frio', intoxicacion: 'veneno' };
   const DEATH_TXT = { hambre: 'de hambre', herida: 'por sus heridas', quemaduras: 'por sus quemaduras', hipotermia: 'de frío', intoxicacion: 'envenenado' };
   function passive(kind) {
     const recs = [];
@@ -316,7 +343,7 @@ const HG = (() => {
           if (t) { dmg += t; if (t > wv) { wv = t; worst = id; } }
         }
         if (p.hambre >= 85) { dmg += 8; if (8 > wv) worst = 'hambre'; }
-        if (dmg) { stat(p, 'salud', -dmg); if (dmg >= 6) parts.push(DMG_TXT[worst]); T.causa = DEATH_TXT[worst]; }
+        if (dmg) { stat(p, 'salud', -dmg); if (dmg >= 6) parts.push(DMG_TXT[worst]); T.causa = DEATH_TXT[worst]; T.tipo = TIPO_PASIVO[worst]; }
         for (const id of Object.keys(p.est)) {
           const d = ESTADOS[id].decay;
           if (d === 'fase' || (d === 'noche' && kind === 'noche' && lvl(p, 'paranoia') < 2) || (d === 'dia' && G.phase === 0)) addEst(p, id, -1);
@@ -325,6 +352,7 @@ const HG = (() => {
       if (!parts.length && !rec.dead.length) continue;
       rec.tpl = `{1} ${listJoin(parts) || 'no aguanta más'}${rec.dead.length ? '... y no lo supera.' : '.'}`;
       rec.text = plain(rec.tpl, rec.ps);
+      for (const q of rec.dead) q.muerte.texto = rec.text;
       rec.kind = 'auto';
       recs.push(rec);
     }
@@ -368,7 +396,7 @@ const HG = (() => {
       if (blessed) addEst(v, 'bendicion', -1);
       stat(v, 'salud', -(kill ? 18 + rnd(14) : 12 + rnd(12)));
       if (kill) {
-        addEst(v, 'herida', 1);
+        addEst(v, 'herida', 1); v.enemigos.add(k);
         if (tm(v, 'rencor')) addEst(v, 'venganza', 1);
         if (k.allies.has(v)) betray(k, v, T);
       } else addEst(v, ev.tags.map((t) => ACC_STATE[t]).find(Boolean) || 'herida', 1);
@@ -383,6 +411,7 @@ const HG = (() => {
     if (!ph.left.length || alive().length <= G.target) return null;
     const take = (q) => { ph.left.splice(ph.left.indexOf(q), 1); return q; };
     const maxDeaths = alive().length - G.target;
+    if (Math.random() < REAC_P) { const r = reaction(ph.left[0], take); if (r) return r; }
     const wantFatal = maxDeaths > 0 && Math.random() < ph.pFatal;
     const n = ph.left.length;
     let cands = ph.pool.filter((e) => e.n <= n && e.deaths.length <= maxDeaths && (e.deaths.length > 0) === wantFatal);
@@ -407,6 +436,95 @@ const HG = (() => {
       return record(ev.text, ps, (T) => applyEff(ev, ps, T));
     }
   }
+  // ---------- Reacciones (reacciones.js): los rasgos y estados provocan situaciones ----------
+  const REAC_P = .38;
+  function reaction(a, take) {
+    const ph = G.ph, opts = [];
+    for (const R of REACCIONES) {
+      if (!(R.fases || ['dia', 'noche', 'banquete']).includes(ph.kind)) continue;
+      let m = 1;
+      if (R.rasgo) { m = tm(a, R.rasgo); if (!m) continue; }
+      else if (!R.objetivoEstado && ESTADOS[R.estado]) { m = lvl(a, R.estado); if (!m) continue; }
+      if (R.cond && !R.cond(a, H)) continue;
+      const n = R.n || 2;
+      let ws = null;
+      if (n > 1) {
+        ws = ph.left.filter((q) => q !== a).map((q) => [q, R.objetivo ? R.objetivo(q, a, H) : 1]).filter((x) => x[1] > 0);
+        if (ws.length < n - 1) continue;
+      }
+      opts.push({ R, m, ws, n });
+    }
+    if (!opts.length) return null;
+    const o = wpick(opts, (x) => (x.R.peso || 1) * (x.R.rasgo ? x.m : 1));
+    take(a);
+    let b = null, c = null;
+    if (o.ws) { b = wpick(o.ws, (x) => x[1])[0]; take(b); }
+    if (o.n === 3) { c = wpick(o.ws.filter((x) => x[0] !== b), (x) => x[1])[0]; take(c); }
+    const rec = o.R.run(a, b, H, o.m, c);
+    const R = o.R;
+    if (R.rasgo) { const T = RASGOS[R.rasgo]; rec.skill = [`${T.em} ${T.nombre} ×${fmt(o.m)} · ${a.m.name}`, T.tipo === 'g']; }
+    else if (R.estado === 'hambre') rec.skill = [`🍗 Hambre extrema · ${a.m.name}`, false];
+    else { const S = ESTADOS[R.estado], who = R.objetivoEstado ? b : a; rec.skill = [`${S.em} ${S.nombre} · ${who.m.name}`, S.bueno && !R.objetivoEstado]; }
+    return rec;
+  }
+  // Une "…apunta…" + "…tiro certero" en una sola frase
+  const join = (a, b) => `${a} ${a.endsWith('…') && b.startsWith('…') ? b.slice(1) : b}`;
+  function atacar(atk, vic, o) {
+    const ctx = phaseCtx(), tags = o.tags || [];
+    const p = o.chance != null ? clamp(o.chance, .05, .85)
+      : clamp(.28 + .07 * (power(atk, tags) + (o.bonus || 0) - defense(vic)) + (risk(vic, ['pelea', ...tags, ...ctx]) - 1) * .25, .08, .88);
+    const win = alive().length > G.target && Math.random() < p;
+    const ps = o.ps || [atk, vic];
+    // Si falla, la víctima puede devolver el golpe (atacar también es arriesgado)
+    const counter = !win && !o.sinHerida && alive().length > G.target &&
+      Math.random() < clamp(.1 + .06 * (power(vic, []) - power(atk, [])) + .12 * tm(vic, 'sangre_fria'), .03, .4);
+    const tpl = join(o.txt, win ? o.ok : o.ko) +
+      (counter ? ` Antes de huir, {${ps.indexOf(vic) + 1}} se da la vuelta y acaba con {${ps.indexOf(atk) + 1}}.` : '');
+    return record(tpl, ps, (T) => {
+      if (win) { murder(atk, vic, T, o.tipo); o.okFx?.(T); return; }
+      if (counter) { stat(vic, 'salud', -(8 + rnd(10))); murder(vic, atk, T, 'pelea'); return; }
+      if (!o.sinHerida) { stat(vic, 'salud', -(12 + rnd(14))); addEst(vic, 'herida', 1); }
+      vic.enemigos.add(atk);
+      if (atk.allies.has(vic)) betray(atk, vic, T);
+      o.koFx?.(T);
+      if (vic.salud < 1) vic.salud = 1;
+    });
+  }
+  function peligro(v, o) {
+    const blessed = lvl(v, 'bendicion') > 0;
+    const pr = clamp((o.p || .2) * risk(v, ['accidente', o.tipo, ...phaseCtx()]), .03, .7);
+    const dies = alive().length > G.target && !blessed && Math.random() < pr;
+    return record(join(o.txt, dies ? o.ok : o.ko), o.ps || [v], (T) => {
+      if (dies) { v._tipo = o.tipo || 'otro'; kill(v, null, ''); return; }
+      if (blessed) addEst(v, 'bendicion', -1);
+      stat(v, 'salud', -(6 + rnd(10)));
+      o.koFx?.(T);
+      if (v.salud < 1) v.salud = 1;
+    }, blessed ? { saved: `${ESTADOS.bendicion.em} Bendición` } : {});
+  }
+  function duelo(a, b, o) {
+    const aWins = Math.random() < clamp(.5 + .08 * (power(a, []) - power(b, [])), .15, .85);
+    return record(join(o.txt, aWins ? o.a : o.b), [a, b], (T) => {
+      if (aWins) murder(a, b, T); else murder(b, a, T);
+    });
+  }
+  const H = {
+    lvl, item, tm, eff, aggro, rnd: Math.random, pick: pickOne, power: (p) => power(p, []),
+    aliados: (a, b) => a.allies.has(b), odiaA: (a, b) => a.enemigos.has(b), venga: (a, b) => a.vengar.has(b),
+    odia: (a, b) => a.enemigos.add(b),
+    cosas: (p) => Object.keys(p.items).filter((k) => p.items[k] > 0),
+    nombre: (k) => OBJETOS[k].nombre.toLowerCase(),
+    give: (p, k) => one(p, '+' + k),
+    quitar: (p, k) => { if (!p.items[k]) return false; p.items[k]--; return true; },
+    mover: (from, to, k) => { while (from.items[k] > 0) { from.items[k]--; one(to, '+' + k); } },
+    stat, est: addEst,
+    ally: (T, ps) => ally(ps.filter((q) => q && q.alive), T),
+    romper: (a, b) => { a.allies.delete(b); b.allies.delete(a); },
+    betray: (T, a, b) => betray(a, b, T),
+    hacer: (tpl, ps, fn) => record(tpl, ps, fn),
+    atacar, peligro, duelo,
+  };
+
   function fatal(ev, take, ctxBase) {
     const ph = G.ph;
     G.used.add(ev.raw);
@@ -617,6 +735,11 @@ const HG = (() => {
     const faces = document.createElement('div'); faces.className = 'hg-faces';
     for (const p of rec.ps) faces.append(face(p, rec.dead.includes(p)));
     const body = document.createElement('div'); body.className = 'hg-body';
+    if (rec.skill) {
+      const k = document.createElement('p'); k.className = 'hg-skill ' + (rec.skill[1] ? 'g' : 'b');
+      k.textContent = rec.skill[0];
+      body.append(k);
+    }
     if (rec.near) {
       const n = document.createElement('p'); n.className = 'hg-near';
       n.textContent = `Casi: «${rec.near}»`;
@@ -996,6 +1119,365 @@ const HG = (() => {
     return pts;
   }
 
+  // ---------- Vídeo: una escena animada por cada muerte ----------
+  const RAZON = {
+    caida: 'Cayó al vacío', agua: 'Se ahogó', fuego: 'Murió entre las llamas', veneno: 'Envenenado',
+    bestia: 'Devorado por las bestias', avispas: 'Picado por las rastrevíspulas', gas: 'Asfixiado por la niebla',
+    frio: 'Murió congelado', explosion: 'Voló por los aires', trampa: 'Cayó en una trampa', hambre: 'Murió de hambre',
+    herida: 'Sus heridas no sanaron', acido: 'Bajo la lluvia ácida', otro: 'Un accidente fatal',
+  };
+  const razon = (p) => p.by ? `Eliminado por ${p.by.map((k) => k.m.name).join(' y ')}` : RAZON[p.muerte?.tipo] || cause(p);
+  const lerp = (a, b, k) => a + (b - a) * k;
+  const cl01 = (v) => Math.min(Math.max(v, 0), 1);
+  function fillBg(ctx, W, top, bottom) {
+    const g = ctx.createLinearGradient(0, 0, 0, W);
+    g.addColorStop(0, top); g.addColorStop(1, bottom);
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, W);
+  }
+  function emo(ctx, ch, x, y, size, rot = 0, alpha = 1) {
+    ctx.save(); ctx.globalAlpha = alpha; ctx.translate(x, y); ctx.rotate(rot);
+    ctx.font = `${size}px ${EMOJI}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(ch, 0, 0); ctx.restore();
+  }
+  function spun(ctx, img, x, y, r, rot, o = {}) {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(rot); avatar(ctx, img, 0, 0, r, o); ctx.restore();
+  }
+  function tint(ctx, x, y, r, color) {
+    ctx.save(); ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = color; ctx.fill(); ctx.restore();
+  }
+  function flame(ctx, x, base, w, h) {
+    const g = ctx.createLinearGradient(0, base, 0, base - h);
+    g.addColorStop(0, 'rgba(255,40,0,.95)'); g.addColorStop(.45, 'rgba(255,140,0,.85)'); g.addColorStop(1, 'rgba(255,235,120,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.moveTo(x - w / 2, base);
+    ctx.quadraticCurveTo(x - w / 2, base - h * .55, x, base - h);
+    ctx.quadraticCurveTo(x + w / 2, base - h * .55, x + w / 2, base);
+    ctx.closePath(); ctx.fill();
+  }
+  function ecg(ctx, W, U, y, k, t) {
+    ctx.save(); ctx.lineWidth = 6 * U; ctx.lineJoin = 'round';
+    ctx.strokeStyle = k > .85 ? '#ff3b4f' : '#5dff8a'; ctx.shadowColor = ctx.strokeStyle; ctx.shadowBlur = 14 * U;
+    ctx.beginPath();
+    const amp = k > .85 ? 0 : (1 - k) * 90 * U, period = W * (.28 + .3 * k);
+    for (let x = 0; x <= W; x += 4) {
+      const ph = ((x + t * 260 * U) % period) / period;
+      const v = ph > .45 && ph < .5 ? -amp : ph >= .5 && ph < .55 ? amp * .6 : 0;
+      if (x === 0) ctx.moveTo(x, y + v); else ctx.lineTo(x, y + v);
+    }
+    ctx.stroke(); ctx.restore();
+  }
+
+  // Cada animación dibuja de k = 0 (empieza) a k = 1 (el momento del golpe final)
+  const ANIM = {
+    caida(c) {
+      const { ctx, W, U, k, t, v } = c;
+      fillBg(ctx, W, '#7fb0e6', '#f2c38c');
+      const f = cl01((k - .2) / .8), scroll = W * 2.4 * f * f;
+      ctx.fillStyle = '#4a3326';
+      ctx.beginPath(); ctx.moveTo(0, .36 * W - scroll); ctx.lineTo(.36 * W, .36 * W - scroll); ctx.lineTo(.42 * W, W * 4); ctx.lineTo(0, W * 4); ctx.fill();
+      ctx.fillStyle = '#4f8a3a'; ctx.fillRect(0, .36 * W - scroll - 14 * U, .36 * W, 16 * U);
+      ctx.strokeStyle = 'rgba(0,0,0,.25)'; ctx.lineWidth = 5 * U;
+      for (let i = 0; i < 14; i++) {
+        const y = .45 * W + i * .25 * W - scroll;
+        ctx.beginPath(); ctx.moveTo(.04 * W, y); ctx.lineTo(.3 * W, y + .05 * W); ctx.stroke();
+      }
+      if (f > .05) {
+        ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = 4 * U;
+        for (const p of c.parts.slice(0, 18)) {
+          const y = ((p.y * W - t * 2600 * U * f) % W + W) % W;
+          ctx.beginPath(); ctx.moveTo(.45 * W + p.x * .5 * W, y); ctx.lineTo(.45 * W + p.x * .5 * W, y + 90 * U); ctx.stroke();
+        }
+        ctx.restore();
+      }
+      const gy = lerp(1.7 * W, .9 * W, ease(cl01((f - .35) / .65)));
+      ctx.fillStyle = '#3b3330'; ctx.fillRect(0, gy, W, W);
+      ctx.fillStyle = '#5a504a';
+      for (let i = 0; i < 9; i++) { ctx.beginPath(); ctx.ellipse(i * W / 8, gy, 70 * U, 34 * U, 0, 0, Math.PI * 2); ctx.fill(); }
+      const r = .13 * W;
+      const x = f ? lerp(.29 * W, .58 * W, ease(cl01(f * 1.8))) : .29 * W;
+      const y = f ? lerp(.36 * W - r - 14 * U, .72 * W, ease(f)) : .36 * W - r - 14 * U;
+      spun(ctx, v, x, y, r, f ? f * 7 : Math.sin(t * 14) * .12, { ring: 6 * U });
+    },
+    agua(c) {
+      const { ctx, W, U, k, t, v } = c;
+      fillBg(ctx, W, '#1c3f66', '#2f6f9a');
+      const surf = .42 * W, r = .13 * W, s = cl01((k - .28) / .72);
+      const x = .5 * W + Math.sin(t * 3) * 24 * U, y = lerp(surf - r * .4 + Math.sin(t * 9) * 12 * U, .86 * W, ease(s));
+      spun(ctx, v, x, y, r, Math.sin(t * 5) * .2, { ring: 6 * U });
+      ctx.save(); ctx.fillStyle = 'rgba(16,86,148,.74)';
+      ctx.beginPath(); ctx.moveTo(0, W);
+      for (let px = 0; px <= W; px += 10) ctx.lineTo(px, surf + Math.sin(px / W * 14 + t * 4) * 12 * U);
+      ctx.lineTo(W, W); ctx.closePath(); ctx.fill();
+      ctx.globalAlpha = .12; ctx.fillStyle = '#fff';
+      for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.moveTo((.15 + i * .22) * W, surf); ctx.lineTo((.25 + i * .22) * W, surf); ctx.lineTo((.1 + i * .22) * W, W); ctx.lineTo(i * .22 * W, W); ctx.fill(); }
+      ctx.restore();
+      ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 3 * U;
+      for (const p of c.parts.slice(0, 16)) {
+        if (s <= 0) break;
+        const by = y - ((t * 220 * U * (1 + p.s) + p.y * 300 * U) % Math.max(1, y - surf));
+        ctx.beginPath(); ctx.arc(x + (p.x - .5) * 140 * U, by, (4 + p.s * 9) * U, 0, Math.PI * 2); ctx.stroke();
+      }
+      ctx.restore();
+    },
+    fuego(c) {
+      const { ctx, W, U, k, t, v } = c;
+      fillBg(ctx, W, '#120300', '#3a0a00');
+      const r = .15 * W, x = .5 * W + Math.sin(t * 30) * 3 * U * k, y = .45 * W;
+      for (let i = 0; i < 24; i += 2) flame(ctx, (i + .5) / 24 * W, W, W / 10, W * (.12 + .72 * k) * (.65 + .35 * Math.sin(t * 9 + i * 1.7)));
+      avatar(ctx, v, x, y, r, { ring: 6 * U });
+      tint(ctx, x, y, r, `rgba(255,70,0,${.45 * k})`);
+      for (let i = 1; i < 24; i += 2) flame(ctx, (i + .5) / 24 * W, W, W / 9, W * (.1 + .62 * k) * (.65 + .35 * Math.sin(t * 8 + i)));
+      ctx.save(); ctx.fillStyle = '#ffb347';
+      for (const p of c.parts) {
+        const ey = W - ((t * 300 * U * (.5 + p.s) + p.y * W) % W);
+        ctx.globalAlpha = .4 + .6 * Math.abs(Math.sin(t * 6 + p.p));
+        ctx.fillRect(p.x * W + Math.sin(t * 2 + p.p) * 20 * U, ey, 5 * U, 5 * U);
+      }
+      ctx.restore();
+    },
+    pelea(c) {
+      const { ctx, W, U, k, t, v, kimg } = c;
+      fillBg(ctx, W, '#28452a', '#0f1f10');
+      ctx.fillStyle = '#183018';
+      for (let i = 0; i < 7; i++) { ctx.beginPath(); ctx.moveTo(i * .17 * W, .62 * W); ctx.lineTo(i * .17 * W + .09 * W, .18 * W + (i % 2) * .08 * W); ctx.lineTo(i * .17 * W + .18 * W, .62 * W); ctx.fill(); }
+      ctx.fillStyle = '#3d2d1c'; ctx.fillRect(0, .7 * W, W, .3 * W);
+      const r = .13 * W, hit = cl01((k - .78) / .22);
+      const vx = .7 * W + hit * .08 * W, vy = .56 * W;
+      spun(ctx, v, vx, vy, r, hit * .6, { ring: 6 * U });
+      const kx = lerp(-.2 * W, .4 * W, ease(cl01(k / .62))), ky = .56 * W;
+      if (k < .62) { ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = 6 * U; for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.moveTo(kx - r - 30 * U - i * 25 * U, ky - 60 * U + i * 40 * U); ctx.lineTo(kx - r - 130 * U - i * 25 * U, ky - 60 * U + i * 40 * U); ctx.stroke(); } ctx.restore(); }
+      for (let i = 1; i < (c.p.by?.length || 0); i++) if (c.k2[i]) avatar(ctx, c.k2[i], kx - i * .16 * W, ky + .08 * W, r * .7, { ring: 4 * U, ringColor: '#ffb3c0' });
+      if (kimg) avatar(ctx, kimg, kx, ky, r * .95, { ring: 6 * U, ringColor: '#ff5f7a' });
+      const sw = cl01((k - .48) / .34);
+      if (sw > 0) emo(ctx, c.weapon, vx - .14 * W, vy - .1 * W, 150 * U, lerp(-1.4, 1, ease(sw)));
+      if (hit > 0) {
+        ctx.save(); ctx.strokeStyle = '#fff6a8'; ctx.lineWidth = 8 * U; ctx.globalAlpha = 1 - hit * .5;
+        for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2; ctx.beginPath(); ctx.moveTo(vx - .05 * W + Math.cos(a) * 60 * U, vy + Math.sin(a) * 60 * U); ctx.lineTo(vx - .05 * W + Math.cos(a) * (110 + 120 * hit) * U, vy + Math.sin(a) * (110 + 120 * hit) * U); ctx.stroke(); }
+        ctx.restore();
+      }
+    },
+    distancia(c) {
+      const { ctx, W, U, k, v, kimg } = c;
+      fillBg(ctx, W, '#29435a', '#9cb6c9');
+      ctx.fillStyle = '#3d5a32'; ctx.fillRect(0, .68 * W, W, .32 * W);
+      const kx = .15 * W, ky = .58 * W, vx = .8 * W, vy = .58 * W, r = .13 * W;
+      if (kimg) avatar(ctx, kimg, kx, ky, .09 * W, { ring: 5 * U, ringColor: '#ff5f7a' });
+      emo(ctx, '🏹', kx + .1 * W, ky, 110 * U, -.3);
+      const a = cl01((k - .2) / .8), hit = k >= .98;
+      spun(ctx, v, vx + (hit ? 20 * U : 0), vy, r, hit ? .3 : 0, { ring: 6 * U });
+      if (a > 0) {
+        const x = lerp(kx + .14 * W, vx - r, a), y = ky - Math.sin(a * Math.PI) * .1 * W;
+        const ang = Math.atan2(-Math.cos(a * Math.PI) * Math.PI * .1 * W, vx - r - kx - .14 * W);
+        ctx.save(); ctx.setLineDash([12 * U, 14 * U]); ctx.strokeStyle = 'rgba(255,255,255,.45)'; ctx.lineWidth = 3 * U;
+        ctx.beginPath(); ctx.moveTo(kx + .14 * W, ky); ctx.quadraticCurveTo(lerp(kx + .14 * W, x, .5), y - .05 * W * (1 - a), x, y); ctx.stroke(); ctx.restore();
+        ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
+        ctx.strokeStyle = '#6b4423'; ctx.lineWidth = 7 * U; ctx.beginPath(); ctx.moveTo(-130 * U, 0); ctx.lineTo(0, 0); ctx.stroke();
+        ctx.fillStyle = '#ddd'; ctx.beginPath(); ctx.moveTo(18 * U, 0); ctx.lineTo(-10 * U, -12 * U); ctx.lineTo(-10 * U, 12 * U); ctx.fill();
+        ctx.fillStyle = '#e8404f'; ctx.beginPath(); ctx.moveTo(-130 * U, 0); ctx.lineTo(-150 * U, -16 * U); ctx.lineTo(-110 * U, 0); ctx.lineTo(-150 * U, 16 * U); ctx.fill();
+        ctx.restore();
+      }
+    },
+    veneno(c) {
+      const { ctx, W, U, k, t, v } = c;
+      fillBg(ctx, W, '#1a0f24', '#2b1440');
+      const r = .16 * W, x = .5 * W + Math.sin(t * 7) * 10 * U * k, y = .5 * W;
+      avatar(ctx, v, x, y, r, { ring: 6 * U, ringColor: '#9dff7a' });
+      tint(ctx, x, y, r, `rgba(80,210,60,${.6 * k})`);
+      ctx.save(); ctx.fillStyle = 'rgba(130,255,90,.7)';
+      for (const p of c.parts.slice(0, 30)) { const by = W - ((t * 200 * U * (.6 + p.s) + p.y * W) % W); ctx.beginPath(); ctx.arc(p.x * W, by, (4 + p.s * 10) * U, 0, Math.PI * 2); ctx.fill(); }
+      ctx.restore();
+      if (k > .45) emo(ctx, '☠️', x, y - r - lerp(20, 120, cl01((k - .45) / .55)) * U, 120 * U, 0, cl01((k - .45) / .3));
+      if (k < .4) emo(ctx, '🫐', x + .2 * W, lerp(.1 * W, y, k / .4), 80 * U);
+    },
+    bestia(c) {
+      const { ctx, W, U, k, t, v } = c;
+      fillBg(ctx, W, '#060d1a', '#16263d');
+      ctx.fillStyle = '#f4f1d0'; ctx.beginPath(); ctx.arc(.8 * W, .18 * W, .07 * W, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#030811';
+      for (let i = 0; i < 8; i++) { ctx.beginPath(); ctx.moveTo(i * .14 * W - .04 * W, W); ctx.lineTo(i * .14 * W + .04 * W, .35 * W + (i % 3) * .06 * W); ctx.lineTo(i * .14 * W + .12 * W, W); ctx.fill(); }
+      const r = .14 * W, sh = Math.sin(t * 40) * 6 * U * k;
+      avatar(ctx, v, .5 * W + sh, .55 * W, r, { ring: 6 * U });
+      const e = ease(k);
+      [[-1, .45], [-1, .72], [1, .5], [1, .74]].forEach(([side, yy], i) => {
+        const x = side < 0 ? lerp(-.15 * W, .27 * W + i * .02 * W, e) : lerp(1.15 * W, .73 * W - i * .02 * W, e);
+        emo(ctx, c.beast, x, yy * W + Math.sin(t * 10 + i) * 8 * U, 170 * U, side * -.15);
+      });
+    },
+    avispas(c) {
+      const { ctx, W, U, k, t, v } = c;
+      fillBg(ctx, W, '#2d4a1e', '#5e7d2b');
+      const x = .5 * W + Math.sin(t * 25) * 5 * U * k, y = .52 * W, r = .15 * W;
+      avatar(ctx, v, x, y, r, { ring: 6 * U });
+      tint(ctx, x, y, r, `rgba(255,60,60,${.35 * k})`);
+      const n = 5 + Math.floor(40 * k);
+      for (let i = 0; i < n; i++) {
+        const p = c.parts[i % c.parts.length], a = p.p + t * (2 + p.s * 3) * (i % 2 ? 1 : -1);
+        const rr = W * (.45 - .26 * k) * (.55 + .45 * p.s);
+        emo(ctx, '🐝', x + Math.cos(a) * rr, y + Math.sin(a) * rr * .8, 54 * U, a);
+      }
+    },
+    gas(c) {
+      const { ctx, W, U, k, t, v } = c;
+      fillBg(ctx, W, '#1e2a1a', '#33402a');
+      const x = .5 * W + Math.sin(t * 22) * 6 * U * k, y = .5 * W, r = .15 * W;
+      avatar(ctx, v, x, y, r, { ring: 6 * U });
+      tint(ctx, x, y, r, `rgba(150,200,80,${.4 * k})`);
+      for (const p of c.parts.slice(0, 16)) {
+        const a = p.p, d = lerp(.75, .2 + p.s * .25, ease(k)) * W;
+        const cx = .5 * W + Math.cos(a) * d, cy = .5 * W + Math.sin(a) * d, cr = W * (.12 + .2 * k);
+        const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, cr);
+        g.addColorStop(0, 'rgba(130,200,70,.55)'); g.addColorStop(1, 'rgba(130,200,70,0)');
+        ctx.fillStyle = g; ctx.fillRect(cx - cr, cy - cr, cr * 2, cr * 2);
+      }
+    },
+    frio(c) {
+      const { ctx, W, U, k, t, v } = c;
+      fillBg(ctx, W, '#9cc7e6', '#e8f4fb');
+      const x = .5 * W + Math.sin(t * 45) * 4 * U * k, y = .52 * W, r = .15 * W;
+      avatar(ctx, v, x, y, r, { ring: 6 * U, ringColor: '#dff3ff' });
+      tint(ctx, x, y, r, `rgba(215,238,255,${.7 * k})`);
+      ctx.save(); ctx.fillStyle = '#fff';
+      for (const p of c.parts) { const sy = (p.y * W + t * 180 * U * (.5 + p.s)) % W; ctx.beginPath(); ctx.arc((p.x * W + t * 90 * U) % W, sy, (3 + p.s * 6) * U, 0, Math.PI * 2); ctx.fill(); }
+      ctx.restore();
+      for (let i = 0; i < Math.floor(8 * k); i++) { const a = i / 8 * Math.PI * 2; emo(ctx, '❄️', x + Math.cos(a) * (r + 50 * U), y + Math.sin(a) * (r + 50 * U), 60 * U, t + i); }
+    },
+    explosion(c) {
+      const { ctx, W, U, k, t, v } = c;
+      fillBg(ctx, W, '#e0b878', '#f3dcaa');
+      ctx.fillStyle = '#a07c4a'; ctx.fillRect(0, .72 * W, W, .28 * W);
+      const mx = .56 * W, my = .74 * W;
+      ctx.fillStyle = '#333'; ctx.beginPath(); ctx.ellipse(mx, my, 50 * U, 16 * U, 0, 0, Math.PI * 2); ctx.fill();
+      if (Math.sin(t * 14) > 0) { ctx.fillStyle = '#ff2a2a'; ctx.beginPath(); ctx.arc(mx, my - 12 * U, 8 * U, 0, Math.PI * 2); ctx.fill(); }
+      const r = .12 * W, e = cl01((k - .74) / .26);
+      const x = lerp(.08 * W, mx, ease(cl01(k / .74))), y = .6 * W - Math.abs(Math.sin(t * 10)) * 14 * U * (1 - e) - e * .25 * W;
+      spun(ctx, v, x, y, r, e * 3, { ring: 6 * U });
+      if (e > 0) {
+        for (const [col, f] of [['rgba(255,80,0,.85)', 1], ['rgba(255,190,0,.9)', .7], ['rgba(255,255,220,.95)', .4]]) {
+          ctx.fillStyle = col; ctx.beginPath(); ctx.arc(mx, my, W * .62 * e * f, 0, Math.PI * 2); ctx.fill();
+        }
+        emo(ctx, '💥', mx, my - .1 * W, 260 * U * e, 0, 1 - e * .3);
+      }
+    },
+    trampa(c) {
+      const { ctx, W, U, k, t, v } = c;
+      fillBg(ctx, W, '#3c5f34', '#1d321a');
+      const gl = .7 * W, px = .56 * W;
+      ctx.fillStyle = '#4a3420'; ctx.fillRect(0, gl, W, W - gl);
+      const open = k > .55;
+      const r = .12 * W, d = cl01((k - .55) / .45);
+      const x = lerp(.08 * W, px, ease(cl01(k / .55)));
+      const y = open ? gl - r + d * .38 * W : gl - r - Math.abs(Math.sin(t * 10)) * 14 * U;
+      ctx.fillStyle = open ? '#0d0805' : '#7a5a2a';
+      ctx.beginPath(); ctx.ellipse(px, gl, .16 * W, .04 * W, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.save();
+      if (open) { ctx.beginPath(); ctx.rect(0, 0, W, gl); ctx.ellipse(px, gl, .16 * W, .04 * W, 0, 0, Math.PI * 2); ctx.rect(px - .16 * W, gl, .32 * W, W); ctx.clip(); }
+      spun(ctx, v, x, y, r, open ? d * 2 : 0, { ring: 6 * U });
+      ctx.restore();
+      if (open) {
+        ctx.fillStyle = '#ccc';
+        for (let i = 0; i < 6; i++) { const sx = px - .12 * W + i * .048 * W; ctx.beginPath(); ctx.moveTo(sx, gl + .03 * W); ctx.lineTo(sx + .02 * W, gl - .03 * W * d); ctx.lineTo(sx + .04 * W, gl + .03 * W); ctx.fill(); }
+      }
+    },
+    acido(c) {
+      const { ctx, W, U, k, t, v } = c;
+      fillBg(ctx, W, '#2a3310', '#6b7a1e');
+      const x = .5 * W, y = .52 * W, r = .15 * W;
+      avatar(ctx, v, x, y, r, { ring: 6 * U });
+      tint(ctx, x, y, r, `rgba(200,240,40,${.5 * k})`);
+      ctx.save(); ctx.strokeStyle = 'rgba(210,255,60,.75)'; ctx.lineWidth = 4 * U;
+      for (const p of c.parts) { const ry = (p.y * W + t * 900 * U * (.7 + p.s)) % W, rx = (p.x * W + ry * .3) % W; ctx.beginPath(); ctx.moveTo(rx, ry); ctx.lineTo(rx + 12 * U, ry + 40 * U); ctx.stroke(); }
+      ctx.restore();
+      emo(ctx, '♨️', x + r * .6, y - r * .8, 70 * U * k, 0, k);
+    },
+    hambre(c) { ANIM.apagarse(c, '🍽️'); },
+    herida(c) { ANIM.apagarse(c, '🩸'); },
+    otro(c) { ANIM.apagarse(c, '💀'); },
+    apagarse(c, ch) {
+      const { ctx, W, U, k, t, v } = c;
+      fillBg(ctx, W, '#140a1f', '#05020a');
+      const x = .5 * W, y = .46 * W, r = .17 * W;
+      ctx.save(); ctx.filter = `grayscale(${k}) brightness(${1 - .45 * k})`;
+      avatar(ctx, v, x, y, r, { ring: 6 * U });
+      ctx.restore();
+      if (ch === '🩸') {
+        ctx.fillStyle = '#c4102a';
+        for (const p of c.parts.slice(0, 10)) { const dy = (p.y * 300 * U + t * 300 * U) % (.4 * W); ctx.beginPath(); ctx.ellipse(x + (p.x - .5) * r * 1.4, y + r + dy, 7 * U, 12 * U, 0, 0, Math.PI * 2); ctx.fill(); }
+      }
+      emo(ctx, ch, x + r * .85, y - r * .85, 90 * U, Math.sin(t * 3) * .2, .3 + .7 * k);
+      ecg(ctx, W, U, .82 * W, k, t);
+    },
+  };
+
+  function deathScene(p, imgs, W) {
+    const U = W / 1080, D = 3, TI = 1.85;
+    const tipo = ANIM[p.muerte?.tipo] ? p.muerte.tipo : (p.by ? 'pelea' : 'otro');
+    const txt = p.muerte?.texto || '';
+    const c = {
+      p, v: imgs.get(p.m.id), kimg: p.by ? imgs.get(p.by[0].m.id) : null, k2: (p.by || []).map((k) => imgs.get(k.m.id)),
+      parts: Array.from({ length: 50 }, () => ({ x: Math.random(), y: Math.random(), s: Math.random(), p: Math.random() * Math.PI * 2 })),
+      beast: /serpiente/i.test(txt) ? '🐍' : /oso/i.test(txt) ? '🐻' : '🐺',
+      weapon: pickOne(['🔪', '🗡️', '🪓', '🔨', '⚔️']),
+      W, U,
+    };
+    const sh = Array.from({ length: 12 }, () => [Math.random() - .5, Math.random() - .5]);
+    return {
+      dur: D,
+      draw(ctx, t) {
+        if (t < TI) {
+          c.ctx = ctx; c.t = t; c.k = t / TI;
+          ANIM[tipo](c);
+          // Texto del evento arriba
+          const lines = wrap(ctx, txt, W * .82, 32 * U).slice(0, 3);
+          const a = ease(t / .3);
+          ctx.save(); ctx.globalAlpha = a * .8; ctx.fillStyle = 'rgba(10,0,20,.7)';
+          roundRect(ctx, W * .05, 26 * U, W * .9, (64 + lines.length * 40) * U, 18 * U); ctx.fill(); ctx.restore();
+          text(ctx, p.muerte?.fase || '', W / 2, 58 * U, 26 * U, GOLD, { alpha: a, max: W * .85 });
+          lines.forEach((l, i) => text(ctx, l, W / 2, (100 + i * 40) * U, 32 * U, '#fff', { alpha: a, weight: 'italic' }));
+          // Justo antes del golpe, la pantalla se oscurece en rojo
+          const dk = cl01((t - (TI - .3)) / .3);
+          if (dk > 0) { ctx.save(); ctx.fillStyle = `rgba(70,0,6,${dk * .85})`; ctx.fillRect(0, 0, W, W); ctx.restore(); }
+          return;
+        }
+        // Tarjeta de muerte: pantalla rojo oscuro, foto tachada y la razón
+        const tc = t - TI;
+        const s = tc < .35 ? (1 - tc / .35) * 16 * U : 0, j = sh[Math.floor(tc * 40) % sh.length];
+        ctx.save(); ctx.translate(j[0] * s, j[1] * s);
+        const g = ctx.createRadialGradient(W / 2, W * .42, 0, W / 2, W * .42, W * .78);
+        g.addColorStop(0, '#6a0010'); g.addColorStop(1, '#120002');
+        ctx.fillStyle = g; ctx.fillRect(-20 * U, -20 * U, W + 40 * U, W + 40 * U);
+        ctx.fillStyle = '#3a0007';
+        for (let i = 0; i < 12; i++) {
+          const dx = (i + .5) / 12 * W, dh = (40 + (i * 37 % 90)) * U * ease(tc / .9);
+          ctx.fillRect(dx - 9 * U, 0, 18 * U, dh); ctx.beginPath(); ctx.arc(dx, dh, 9 * U, 0, Math.PI * 2); ctx.fill();
+        }
+        const pop = back(tc / .35), r = 190 * U;
+        avatar(ctx, c.v, W / 2, W * .42, r * pop, { ring: 10 * U, gray: true, ringColor: '#ff2a4f', glow: 'rgba(255,0,30,.8)' });
+        cross(ctx, W / 2, W * .42, r * pop, (tc - .15) / .35);
+        text(ctx, '☠ CAÍDO', W / 2, 130 * U, 66 * U, '#ff4d5e', { glow: 'rgba(255,0,30,.8)', alpha: ease(tc / .2) });
+        text(ctx, p.m.name, W / 2, 735 * U, 62 * U, '#fff', { alpha: ease((tc - .1) / .3), max: W * .9 });
+        text(ctx, razon(p), W / 2, 815 * U, 40 * U, '#ffc2c8', { alpha: ease((tc - .25) / .3), max: W * .9 });
+        text(ctx, p.muerte?.fase || `Día ${p.diedDay}`, W / 2, 875 * U, 30 * U, '#d98a94', { alpha: ease((tc - .35) / .3), max: W * .9, weight: 'normal' });
+        ctx.restore();
+        if (tc < .14) { ctx.save(); ctx.fillStyle = `rgba(255,30,40,${.6 * (1 - tc / .14)})`; ctx.fillRect(0, 0, W, W); ctx.restore(); }
+        if (t > D - .25) { ctx.save(); ctx.globalAlpha = (t - (D - .25)) / .25; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, W); ctx.restore(); }
+      },
+    };
+  }
+  function dayCard(W, di, d, left) {
+    const U = W / 1080;
+    return {
+      dur: 1.6,
+      draw(ctx, t) {
+        bg(ctx, W, t + di * 3, true);
+        const k = back(t / .45);
+        text(ctx, `DÍA ${di + 1}`, W / 2, W * .42, 170 * U * k, GOLD, { glow: 'rgba(255,210,63,.6)' });
+        text(ctx, `${d.fallen.length} cañonazo${d.fallen.length > 1 ? 's' : ''}` + (d.special ? ` · ${d.special}` : ''),
+          W / 2, W * .58, 46 * U, PINK, { alpha: ease((t - .3) / .4), max: W * .9 });
+        if (t > 1.35) { ctx.save(); ctx.globalAlpha = (t - 1.35) / .25; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, W); ctx.restore(); }
+      },
+    };
+  }
+
   function buildScenes(W, imgs) {
     const scenes = [];
     const U = W / 1080; // escala respecto a 1080 px
@@ -1021,9 +1503,15 @@ const HG = (() => {
     G.days.forEach((d, di) => {
       const fallen = d.fallen;
       const left = G.players.filter((p) => !p.alive ? p.diedDay > di + 1 : true).length;
-      const fatalEvs = d.events.filter((e) => e.dead.length);
-      const hl = (fatalEvs.length ? pickOne(fatalEvs) : d.events.length ? pickOne(d.events) : null);
-      const dur = Math.min(9, Math.max(4, 3 + fallen.length * .5));
+      // Las muertes ya tienen su escena: el resumen destaca una habilidad o un momento sin muertes
+      const calm = d.events.filter((e) => !e.dead.length && e.kind !== 'auto');
+      const skills = calm.filter((e) => e.skill);
+      const hl = skills.length ? pickOne(skills) : calm.length ? pickOne(calm) : null;
+      const dur = fallen.length ? Math.min(6, 3.5 + fallen.length * .2) : 4;
+      if (fallen.length) {
+        scenes.push(dayCard(W, di, d, left));
+        for (const p of fallen) scenes.push(deathScene(p, imgs, W));
+      }
       scenes.push({
         dur,
         draw(ctx, t) {
@@ -1152,7 +1640,7 @@ const HG = (() => {
 
   async function pickCodec(W) {
     for (const codec of ['avc1.640028', 'avc1.4d0028', 'avc1.42002a', 'avc1.42001f']) {
-      const cfg = { codec, width: W, height: W, bitrate: 6_000_000, framerate: FPS, avc: { format: 'avc' } };
+      const cfg = { codec, width: W, height: W, bitrate: 4_000_000, framerate: FPS, avc: { format: 'avc' } };
       try { if ((await VideoEncoder.isConfigSupported(cfg)).supported) return cfg; } catch { /* siguiente */ }
     }
     return null;
@@ -1219,7 +1707,7 @@ const HG = (() => {
         const mime = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm']
           .find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m));
         if (!mime) throw new Error('sin grabador');
-        const rec = new MediaRecorder(canvas.captureStream(FPS), { mimeType: mime, videoBitsPerSecond: 6_000_000 });
+        const rec = new MediaRecorder(canvas.captureStream(FPS), { mimeType: mime, videoBitsPerSecond: 4_000_000 });
         const chunks = [];
         rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
         const stopped = new Promise((r) => { rec.onstop = r; });
@@ -1255,7 +1743,17 @@ const HG = (() => {
     navigator.clipboard.writeText(text).then(() => toast('¡Resultado copiado!'), () => toast('No se pudo copiar'));
   }
 
-  return { start, next, stop, setSpeed, exportVideo, share, simulate,
+  // Para revisar el vídeo: dibuja el fotograma del segundo t en un canvas
+  async function preview(t, W = 540) {
+    const imgs = new Map();
+    await Promise.all(G.players.map(async (p) => imgs.set(p.m.id, await loadImg(stillUrl(p.m.avatar)))));
+    const cv = document.createElement('canvas'); cv.width = cv.height = W;
+    const scenes = buildScenes(W, imgs);
+    drawAt(cv.getContext('2d'), scenes, t);
+    return { canvas: cv, total: scenes.reduce((a, s) => a + s.dur, 0) };
+  }
+
+  return { start, next, stop, setSpeed, exportVideo, share, simulate, preview,
            get speed() { return speed; }, get active() { return !!G && G.step !== 'end'; } };
 })();
 

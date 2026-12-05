@@ -259,6 +259,10 @@
   .hg-ev.auto { border-left-color: #e0a000; background: #fffcf0; }
   .hg-ev.near { border-left-color: #1f9d55; background: #f3fbf6; }
   .hg-body { flex: 1; min-width: 0; display: grid; gap: 4px; }
+  .hg-skill { justify-self: start; margin: 0; padding: 2px 9px; border-radius: 10px; font-size: 11px; font-weight: bold; }
+  .hg-skill::before { content: "⚡ "; }
+  .hg-skill.g { background: linear-gradient(90deg, #d4f5e0, #effbf3); color: #136b3a; box-shadow: inset 0 0 0 1px #9fdcb5; }
+  .hg-skill.b { background: linear-gradient(90deg, #fcd9e1, #fff0f3); color: #a3102f; box-shadow: inset 0 0 0 1px #f2a7b8; }
   .hg-near { margin: 0; font-size: 11px; color: var(--muted); font-style: italic; }
   .hg-saved { margin: 0; font-size: 11px; font-weight: bold; color: #1a7f45; }
   .hg-note { margin: 0; font-size: 11px; font-weight: bold; color: var(--p4); }
@@ -531,7 +535,7 @@
           <ol>
             <li>Elige el modo y cuántos PNDJs participan.</li>
             <li><b>Duelos:</b> pulsa sobre tu favorito de cada pareja hasta que quede uno.</li>
-            <li><b>Juegos del Hambre:</b> cada PNDJ lleva sus 2 rasgos buenos y 2 malos con una intensidad al azar. Los eventos van saliendo solos (cada 5 s, o más rápido con x2–x5) y cambian su salud, hambre, estadísticas y estados. Pasa el ratón por un tributo para ver su ficha. Al final puedes bajar el vídeo resumen.</li>
+            <li><b>Juegos del Hambre:</b> cada PNDJ lleva sus 2 rasgos buenos y 2 malos con una intensidad al azar, que provocan situaciones propias (⚡). Los eventos van saliendo solos (cada 5 s, o más rápido con x2–x5) y cambian su salud, hambre, estadísticas y estados. Pasa el ratón por un tributo para ver su ficha. Al final puedes bajar el vídeo resumen.</li>
           </ol>
         </div>
       </section>
@@ -936,6 +940,7 @@ document.addEventListener('keydown', (e) => {
 </script>
 <script src="eventos.js"></script>
 <script src="atributos.js"></script>
+<script src="reacciones.js"></script>
 <script src="hambre.js"></script>
 </body>
 </html>

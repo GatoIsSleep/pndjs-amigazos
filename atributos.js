@@ -1,7 +1,7 @@
 // Atributos del modo "Juegos del Hambre".
 //  · RASGOS: los 2 buenos y 2 malos fijos de cada PNDJ (ASIGNACIONES). En cada partida cada rasgo
 //    se aplica con una intensidad al azar (×0.5, ×1, ×1.5 o ×2).
-//      st = cambios en estadísticas (todas empiezan en 5)
+//      st = cambios en estadísticas (todas empiezan en 5 y van de 0 a 10)
 //      r  = riesgo por contexto (+0.5 = 50 % más peligro, −0.5 = la mitad). Contextos: pelea, accidente,
 //           noche, sangre (Cornucopia), desastre y las etiquetas de los eventos (#agua, #caida, #veneno…)
 //      x  = efectos especiales que usa el motor (hunger, dmg, heal, aggro, betray, loyal, sponsor, ally,
@@ -34,7 +34,7 @@ const RASGOS = {
   plantas:         { tipo: 'g', em: '🌿', nombre: 'Conocimiento de plantas', st: {}, r: { veneno: -.7, avispas: -.25, herida: -.3 }, x: { heal: .5 } },
   patrocinadores:  { tipo: 'g', em: '🎁', nombre: 'Encanto con patrocinadores', st: { carisma: 1 }, x: { sponsor: 1.5 } },
   calma:           { tipo: 'g', em: '🧘', nombre: 'Calma absoluta', st: { cordura: 3 }, r: { desastre: -.2 }, x: { cordLoss: -.5 } },
-  suerte:          { tipo: 'g', em: '🍀', nombre: 'Suerte divina', st: { suerte: 3 }, r: { accidente: -.3 } },
+  suerte:          { tipo: 'g', em: '🍀', nombre: 'Suerte divina', st: { suerte: 3 }, r: { accidente: -.25 } },
   liderazgo:       { tipo: 'g', em: '👑', nombre: 'Liderazgo', st: { carisma: 2 }, x: { leader: .25, ally: .5 } },
   // ---------- Malos ----------
   torpeza:         { tipo: 'b', em: '🍌', nombre: 'Torpeza', st: { vel: -1 }, r: { caida: .6, trampa: .4, accidente: .3 } },
@@ -46,14 +46,14 @@ const RASGOS = {
   miedo_agua:      { tipo: 'b', em: '🌊', nombre: 'Miedo al agua', st: {}, r: { agua: .8 } },
   sueno_profundo:  { tipo: 'b', em: '🛌', nombre: 'Sueño profundo', st: {}, r: { sueno: .6, noche: .2 } },
   cobardia:        { tipo: 'b', em: '🐔', nombre: 'Cobardía', st: { fuerza: -1 }, r: { sangre: .2 }, x: { aggro: -.5, coward: 1 } },
-  traicion:        { tipo: 'b', em: '🗡️', nombre: 'Traición en la sangre', st: { carisma: -1 }, x: { betray: 2 } },
+  traicion:        { tipo: 'b', em: '🗡️', nombre: 'Traición en la sangre', st: { carisma: -1 }, r: { pelea: .25, traicion: .2 }, x: { betray: 2 } },
   confianza_ciega: { tipo: 'b', em: '🙈', nombre: 'Confianza ciega', st: {}, r: { traicion: .8, trampa: .3, curiosidad: .2 } },
   distraccion:     { tipo: 'b', em: '🎮', nombre: 'Distracción crónica', st: {}, r: { accidente: .25, pelea: .15, distraccion: .9 } },
   ego:             { tipo: 'b', em: '🦚', nombre: 'Ego gigante', st: { carisma: -1 }, r: { pelea: .25 }, x: { aggro: .6 } },
   desorientacion:  { tipo: 'b', em: '🌀', nombre: 'Mala orientación', st: { ingenio: -1 }, r: { desastre: .35, orientacion: .9 } },
   panico:          { tipo: 'b', em: '😱', nombre: 'Pánico', st: { cordura: -2 }, r: { desastre: .3, sangre: .3 } },
   bocazas:         { tipo: 'b', em: '📢', nombre: 'Bocazas', st: { sigilo: -3 }, r: { pelea: .2 } },
-  rencor:          { tipo: 'b', em: '😤', nombre: 'Rencor', st: {}, x: { aggro: .35, cordLoss: .3 } },
+  rencor:          { tipo: 'b', em: '😤', nombre: 'Rencor', st: { cordura: -1 }, r: { pelea: .2 }, x: { aggro: .35, cordLoss: .3 } },
   curiosidad:      { tipo: 'b', em: '🔦', nombre: 'Curiosidad peligrosa', st: {}, r: { trampa: .45, bestia: .3, curiosidad: .9 } },
   mala_suerte:     { tipo: 'b', em: '🐈‍⬛', nombre: 'Mala suerte', st: { suerte: -3 }, r: { accidente: .4 } },
   impulsividad:    { tipo: 'b', em: '💥', nombre: 'Impulsividad', st: { sigilo: -1 }, r: { pelea: .15 }, x: { aggro: .5 } },
@@ -64,24 +64,24 @@ const RASGOS = {
 const ESTADOS = {
   desconfianza:  { em: '🤨', nombre: 'Desconfianza', max: 2, bueno: false, st: { carisma: -1 }, r: { traicion: -.35 }, desc: 'Le han traicionado. En el máximo no se alía con nadie.' },
   traidor:       { em: '🐍', nombre: 'Traidor', max: 3, bueno: false, st: { carisma: -1.5 }, r: { pelea: .15 }, desc: 'Ha traicionado a alguien. Nadie se fía y le buscan.' },
-  cojera:        { em: '🦶', nombre: 'Cojera', max: 3, bueno: false, st: { vel: -1.5 }, r: { lento: .3 }, desc: 'Se torció algo. Más lento.' },
-  herida:        { em: '🩸', nombre: 'Herida abierta', max: 3, bueno: false, tick: 4, r: { herida: .5 }, desc: 'Pierde salud cada fase hasta curarse.' },
-  quemaduras:    { em: '♨️', nombre: 'Quemaduras', max: 2, bueno: false, tick: 3, st: { fuerza: -1 }, desc: 'Duelen y quitan fuerza.' },
-  agotamiento:   { em: '🥱', nombre: 'Agotamiento', max: 3, bueno: false, decay: 'noche', st: { vel: -1, sigilo: -.5 }, r: { accidente: .1 }, desc: 'Necesita dormir.' },
-  hipotermia:    { em: '🥶', nombre: 'Hipotermia', max: 2, bueno: false, tick: 4, st: { fuerza: -1 }, r: { frio: .5 }, desc: 'Pierde salud hasta entrar en calor.' },
-  intoxicacion:  { em: '🤢', nombre: 'Intoxicación', max: 2, bueno: false, tick: 4, decay: 'fase', st: { punt: -1 }, desc: 'Algo le sentó fatal.' },
-  paranoia:      { em: '😰', nombre: 'Paranoia', max: 3, bueno: false, decay: 'dia', st: { cordura: -1, carisma: -.5 }, r: { sueno: -.2, traicion: -.15 }, desc: 'Duerme con un ojo abierto. Cuesta sorprenderle.' },
-  adrenalina:    { em: '💢', nombre: 'Adrenalina', max: 2, bueno: true, decay: 'fase', st: { fuerza: 1, vel: 1 }, desc: 'Más fuerte y rápido durante un rato.' },
+  cojera:        { em: '🦶', nombre: 'Cojera', max: 3, bueno: false, st: { vel: -2 }, r: { lento: .5, pelea: .3, caida: .3, desastre: .25 }, desc: 'Se torció algo. Mucho más lento y es presa fácil.' },
+  herida:        { em: '🩸', nombre: 'Herida abierta', max: 3, bueno: false, tick: 6, st: { fuerza: -1 }, r: { herida: .6, pelea: .15 }, desc: 'Pierde salud cada fase y deja rastro de sangre.' },
+  quemaduras:    { em: '♨️', nombre: 'Quemaduras', max: 2, bueno: false, tick: 4, st: { fuerza: -2 }, desc: 'Duelen y quitan fuerza.' },
+  agotamiento:   { em: '🥱', nombre: 'Agotamiento', max: 3, bueno: false, decay: 'noche', st: { vel: -1, sigilo: -1, punt: -1 }, r: { accidente: .15, pelea: .1 }, desc: 'Necesita dormir.' },
+  hipotermia:    { em: '🥶', nombre: 'Hipotermia', max: 2, bueno: false, tick: 5, st: { fuerza: -1, vel: -1 }, r: { frio: .6 }, desc: 'Pierde salud hasta entrar en calor.' },
+  intoxicacion:  { em: '🤢', nombre: 'Intoxicación', max: 2, bueno: false, tick: 5, decay: 'fase', st: { punt: -2, fuerza: -1 }, desc: 'Algo le sentó fatal.' },
+  paranoia:      { em: '😰', nombre: 'Paranoia', max: 3, bueno: false, decay: 'dia', st: { cordura: -1, carisma: -1 }, r: { sueno: -.2, traicion: -.15 }, desc: 'Duerme con un ojo abierto. Cuesta sorprenderle.' },
+  adrenalina:    { em: '💢', nombre: 'Adrenalina', max: 2, bueno: true, decay: 'fase', st: { fuerza: 2, vel: 1 }, desc: 'Más fuerte y rápido durante un rato.' },
   cazador:       { em: '🍖', nombre: 'Cazador', max: 2, bueno: true, st: {}, r: { hambre: -.3 }, desc: 'Sabe conseguir comida. El hambre le sube más lento.' },
   favorito:      { em: '🌟', nombre: 'Favorito del público', max: 3, bueno: true, st: { carisma: .5 }, desc: 'Recibe más patrocinios.' },
   bendicion:     { em: '😇', nombre: 'Bendición', max: 2, bueno: true, st: { suerte: 1 }, desc: 'Se salvará del próximo accidente.' },
   superviviente: { em: '🏅', nombre: 'Superviviente nato', max: 3, bueno: true, st: {}, r: { desastre: -.2, accidente: -.1 }, desc: 'Ya ha escapado de la arena antes.' },
   trampero:      { em: '🪤', nombre: 'Trampero', max: 3, bueno: true, st: { ingenio: .5 }, desc: 'Sus trampas funcionan cada vez mejor.' },
-  malafama:      { em: '📣', nombre: 'Llamativo', max: 3, bueno: false, st: { sigilo: -1 }, r: { pelea: .15 }, desc: 'Todo el mundo sabe dónde está.' },
+  malafama:      { em: '📣', nombre: 'Llamativo', max: 3, bueno: false, st: { sigilo: -1 }, r: { pelea: .2 }, desc: 'Todo el mundo sabe dónde está.' },
   solitario:     { em: '🐺', nombre: 'Lobo solitario', max: 2, bueno: true, st: { sigilo: 1, carisma: -.5 }, desc: 'Va por libre.' },
   venganza:      { em: '😡', nombre: 'Sed de venganza', max: 3, bueno: true, st: { fuerza: 1 }, desc: 'Perdió a un aliado. Ahora va a por todas.' },
   asesino:       { em: '💀', nombre: 'Racha asesina', max: 3, bueno: true, st: { fuerza: .5, cordura: -.5 }, r: { pelea: .1 }, desc: 'Cada eliminación le hace más temido.' },
-  locura:        { em: '🤪', nombre: 'Al borde de la locura', max: 1, bueno: false, st: { punt: -1, carisma: -1 }, r: { accidente: .2 }, desc: 'La arena le está afectando.' },
+  locura:        { em: '🤪', nombre: 'Al borde de la locura', max: 1, bueno: false, st: { punt: -2, carisma: -2 }, r: { accidente: .3 }, desc: 'La arena le está afectando.' },
 };
 
 // st: estadísticas que da mientras lo tiene
