@@ -49,11 +49,24 @@ jobs:
             git push
           fi
 
+      # Modo mantenimiento (variable MANTENIMIENTO = si): solo se publica el aviso, sin el juego.
+      # Cualquier ruta (index, scripts, datos) devuelve el aviso, así que no hay nada que "desbloquear".
+      - name: Preparar el sitio
+        run: |
+          mkdir _site
+          if [ "${{ vars.MANTENIMIENTO }}" = "si" ]; then
+            echo "Modo mantenimiento"
+            cp mantenimiento.html _site/index.html
+            cp mantenimiento.html _site/404.html
+          else
+            rsync -a --exclude .git --exclude .github --exclude _site --exclude mantenimiento.html ./ _site/
+          fi
+
       - uses: actions/configure-pages@v5
 
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: .
+          path: _site
 
       - id: deploy
         uses: actions/deploy-pages@v4
