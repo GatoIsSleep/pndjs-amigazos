@@ -5,7 +5,7 @@
 //   cond(a, H): condición para {1} · objetivo(b, a, H): peso para elegir a {2} (0 = no vale)
 //   run(a, b, H, m, c): devuelve el evento. m = intensidad del rasgo (o nivel del estado)
 // H.atacar(atacante, víctima, o) · H.peligro(tributo, o) · H.duelo(a, b, o) · H.hacer(texto, [ps], fn)
-const REACCIONES = [
+const REACCIONES = GUARDIA.sellar([
   // ===================== Rasgos buenos =====================
   { rasgo: 'sangre_fria', peso: 1.4,
     objetivo: (b, a, H) => (b.hambre >= 40 || b.salud <= 60) && !H.aliados(a, b) ? 1 + b.hambre / 40 : 0,
@@ -446,4 +446,4 @@ const REACCIONES = [
     run: (a, b, H) => H.hacer('{1} está tan desesperado de hambre que le roba la comida a {2} y se la come allí mismo.', [a, b], () => {
       H.quitar(b, 'comida'); H.stat(a, 'hambre', -40); H.odia(b, a); if (H.aliados(a, b)) H.est(b, 'desconfianza', 1);
     }) },
-];
+], 'REACCIONES');

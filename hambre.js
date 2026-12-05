@@ -1,7 +1,11 @@
 // Modo "Juegos del Hambre": simulador por días (mañana, tarde, noche) con los PNDJs.
 // Cada tributo tiene sus rasgos (atributos.js) con una intensidad al azar, estadísticas que cambian
 // con cada evento (eventos.js), objetos, alianzas y estados que se ganan jugando.
-// Usa utilidades de la página ($, shuffle, photo, setImg, show, toast, scrollToBox, REDUCE, FALLBACK).
+// Usa utilidades de la página ($, shuffle, photo, setImg, show, toast, scrollToBox, REDUCE, FALLBACK), que la página
+// entrega una sola vez (APP) para que no se puedan usar desde la consola.
+{
+const { $, shuffle, photo, setImg, show, toast, scrollToBox, REDUCE, FALLBACK, renderStart, esMiembro } = APP;
+const SIM = !!globalThis.__SIM__;   // pruebas sin navegador
 const HG = (() => {
   const rnd = (n) => Math.floor(Math.random() * n);
   const pickOne = (a) => a[rnd(a.length)];
@@ -70,18 +74,75 @@ const HG = (() => {
   const tm = (p, id) => p.rasgos.find((t) => t.id === id)?.mult || 0;
   const tx = (p, key) => p.rasgos.reduce((a, t) => a + (RASGOS[t.id].x?.[key] || 0) * t.mult, 0);
 
+  // ---------- Antitrampas ----------
+  // Los rasgos y la base de cada tributo quedan congelados y "sellados": si alguien los cambia (con la consola,
+  // con un punto de interrupción…) se detecta y ese tributo se queda con TODOS los rasgos malos.
+  const MALOS = Object.keys(RASGOS).filter((k) => RASGOS[k].tipo === 'b');
+  const sello = new WeakMap();
+  function setRasgos(p, rasgos) {
+    p.rasgos = Object.freeze(rasgos.map((t) => Object.freeze({ ...t })));
+    const base = Object.fromEntries(CORE.map((k) => [k, 5]));
+    for (const t of p.rasgos) for (const [k, v] of Object.entries(RASGOS[t.id].st || {})) base[k] += v * t.mult;
+    p.base = Object.freeze(base);
+    sello.set(p, { rasgos: p.rasgos, base: p.base, m: p.m });
+  }
+  function castigar(p) {
+    if (!p) return [];
+    if (!p.tramposo) {
+      p.tramposo = true;
+      setRasgos(p, MALOS.map((id) => ({ id, mult: 1 })));
+      if (!SIM && G && G.players.includes(p)) avisoTrampa(p);
+    }
+    return [p.m.id];
+  }
+  function vigilar() {
+    if (!G) return;
+    for (const p of G.players) {
+      const s = sello.get(p);
+      const ok = s && p.rasgos === s.rasgos && p.base === s.base && p.m === s.m &&
+        p.salud <= 100 && p.hambre >= 0 && p.hambre <= 100 && CORE.every((k) => Number.isFinite(p.mod[k]) && Math.abs(p.mod[k]) <= 40);
+      if (ok) continue;
+      if (s) { p.m = s.m; p.rasgos = s.rasgos; p.base = s.base; }
+      p.salud = Math.min(p.salud, 100); p.hambre = clamp(p.hambre, 0, 100);
+      for (const k of CORE) if (!Number.isFinite(p.mod[k]) || Math.abs(p.mod[k]) > 40) p.mod[k] = 0;
+      reportar(`ficha de ${p.m.name} alterada`, { ids: castigar(p) });
+    }
+  }
+  // La guardia avisa de cada trampa: si se puede saber a qué tributo iba dirigida, se le castiga.
+  const reportar = GUARDIA.conectar((motivo, info) => {
+    if (!G) return [];
+    if (info.ids && info.ids.length) return info.ids.flatMap((id) => castigar(G.players.find((q) => q.m.id === String(id))));
+    const n = info.node, el = n && (n.nodeType === 1 ? n : n.parentNode);
+    if (!el || !el.closest) return [];
+    const t = el.closest('[data-pid]');
+    if (t && t.closest('#hg, #hgEnd')) return castigar(G.players[+t.dataset.pid]);
+    if (el.closest('#hgTip')) return castigar(tipFor);
+    return [];
+  });
+  function avisoTrampa(p) {
+    const card = document.createElement('div'); card.className = 'hg-ev fatal hg-trampa';
+    const faces = document.createElement('div'); faces.className = 'hg-faces'; faces.append(face(p, !p.alive));
+    const body = document.createElement('div'); body.className = 'hg-body';
+    const k = document.createElement('p'); k.className = 'hg-skill b'; k.textContent = '🚨 Trampa detectada';
+    body.append(k, evText('{1} intentó hacer trampa y ahora tiene TODOS los rasgos malos. 😈', [p]));
+    card.append(faces, body);
+    if (G.step === 'intro') { renderIntro(); $('hgEvents').prepend(card); }
+    else if (G.step === 'end') { /* la partida ya terminó: solo queda marcada */ }
+    else { $('hgEvents').append(card); renderGrid(); }
+    if (tipFor === p) hideTip();
+  }
+
   function makePlayer(m, i) {
     const a = ASIGNACIONES[m.id];
+    const tramposo = GUARDIA.castigado(m.id);
     const pick2 = (tipo) => shuffle(Object.keys(RASGOS).filter((k) => RASGOS[k].tipo === tipo)).slice(0, 2);
-    const ids = (a ? [...a[0], ...a[1]] : [...pick2('g'), ...pick2('b')]).filter((id) => RASGOS[id]);
-    const rasgos = ids.map((id) => ({ id, mult: pickOne(MULTS) }));
-    const base = Object.fromEntries(CORE.map((k) => [k, 5]));
-    for (const t of rasgos) for (const [k, v] of Object.entries(RASGOS[t.id].st || {})) base[k] += v * t.mult;
+    const ids = tramposo ? MALOS : (a ? [...a[0], ...a[1]] : [...pick2('g'), ...pick2('b')]).filter((id) => RASGOS[id]);
     const p = {
-      i, m, azar: !a, rasgos, base, mod: Object.fromEntries(CORE.map((k) => [k, 0])),
+      i, m, azar: !a && !tramposo, tramposo, rasgos: null, base: null, mod: Object.fromEntries(CORE.map((k) => [k, 0])),
       salud: 100, hambre: 10, items: {}, est: {}, allies: new Set(), enemigos: new Set(), vengar: new Set(),
       alive: true, kills: 0, diedDay: 0, by: null, causa: '',
     };
+    setRasgos(p, ids.map((id) => ({ id, mult: tramposo ? 1 : pickOne(MULTS) })));
     p.start = eff(p);
     return p;
   }
@@ -595,6 +656,7 @@ const HG = (() => {
   }
   function pull() {
     if (G.ph.done) return null;
+    vigilar();
     const rec = G.queue.length ? G.queue.shift() : stepEvent();
     if (!rec) { G.ph.done = true; if (G.phase === 2) G.dry = G.days[G.day - 1].fallen.length ? 0 : G.dry + 1; return null; }
     G.days[G.day - 1].events.push(rec);
@@ -628,6 +690,7 @@ const HG = (() => {
   }
   // Partida completa sin pantalla (para pruebas): HG.simulate(lista, 'last1')
   function simulate(list, cond) {
+    if (!SIM) return null;
     const prev = G;
     newGame(list, cond);
     for (;;) {
@@ -643,7 +706,13 @@ const HG = (() => {
   // =====================================================================
   //  Pantalla
   // =====================================================================
+  const CONDS = ['last1', 'last2', 'last3', 'd3', 'd5', 'd7'];
   function start(list, cond) {
+    // Solo PNDJs reales del servidor, sin repetir, y una condición válida
+    if (!Array.isArray(list) || list.length < 2 || new Set(list).size !== list.length || !list.every(esMiembro) || !CONDS.includes(cond)) {
+      reportar('partida con tributos falsos');
+      return;
+    }
     stop();
     newGame(list, cond);
     renderIntro();
@@ -776,7 +845,7 @@ const HG = (() => {
   }
   function badges(p) {
     const s = document.createElement('span'); s.className = 'hg-badges';
-    const parts = [];
+    const parts = p.tramposo ? ['🚨'] : [];
     for (const [id, l] of Object.entries(p.est)) parts.push(ESTADOS[id].em + (l > 1 ? (l >= ESTADOS[id].max ? '🔥' : '²') : ''));
     for (const [id, c] of Object.entries(p.items)) if (c) parts.push(OBJETOS[id].em + (c > 1 ? '×' + c : ''));
     if (p.allies.size) parts.push('🤝');
@@ -837,7 +906,8 @@ const HG = (() => {
       const d = document.createElement('div'); d.className = 'mini'; d.dataset.pid = p.i; d.tabIndex = 0;
       const s = document.createElement('span'); s.textContent = p.m.name;
       const t = document.createElement('span'); t.className = 'hg-traits';
-      for (const r of p.rasgos) {
+      if (p.tramposo) { const e = document.createElement('i'); e.className = 'b'; e.textContent = '🚨😈'; t.append(e); }
+      else for (const r of p.rasgos) {
         const e = document.createElement('i'); e.className = RASGOS[r.id].tipo; e.textContent = RASGOS[r.id].em; t.append(e);
       }
       d.append(photo(p.m), s, t); box.append(d);
@@ -900,7 +970,11 @@ const HG = (() => {
     head.append(photo(p.m), hi);
     w.append(head);
     const tr = document.createElement('div'); tr.className = 'tt-traits';
-    for (const t of p.rasgos) {
+    if (p.tramposo) {
+      const c = document.createElement('span'); c.className = 'tt-tr b';
+      c.textContent = `🚨 Tramposo: tiene los ${p.rasgos.length} rasgos malos`;
+      tr.append(c);
+    } else for (const t of p.rasgos) {
       const R = RASGOS[t.id];
       const c = document.createElement('span'); c.className = 'tt-tr ' + R.tipo;
       c.textContent = `${R.em} ${R.nombre}`;
@@ -989,8 +1063,8 @@ const HG = (() => {
       box.append(w);
     }
     const days = G.day;
-    $('hgStats').textContent = `${days} día${days > 1 ? 's' : ''} en la arena · arma de la victoria: ${G.weapon[0]} ${G.weapon[1]} · ` +
-      `rasgos: ${winners.flatMap((p) => p.rasgos.map((t) => RASGOS[t.id].em)).join(' ')}`;
+    $('hgStats').textContent = (GUARDIA.trampa ? '🚨 PARTIDA CON TRAMPA: no cuenta · ' : '') + `${days} día${days > 1 ? 's' : ''} en la arena · arma de la victoria: ${G.weapon[0]} ${G.weapon[1]} · ` +
+      `rasgos: ${winners.flatMap((p) => p.tramposo ? ['🚨😈'] : p.rasgos.map((t) => RASGOS[t.id].em)).join(' ')}`;
     const ranking = G.players.filter((p) => p.kills).sort((a, b) => b.kills - a.kills).slice(0, 5);
     const ol = $('hgKills'); ol.textContent = '';
     for (const p of ranking) {
@@ -1633,8 +1707,17 @@ const HG = (() => {
   function drawAt(ctx, scenes, time) {
     let acc = 0;
     for (const s of scenes) {
-      if (time < acc + s.dur || s === scenes[scenes.length - 1]) { s.draw(ctx, Math.min(time - acc, s.dur)); return; }
+      if (time < acc + s.dur || s === scenes[scenes.length - 1]) { s.draw(ctx, Math.min(time - acc, s.dur)); break; }
       acc += s.dur;
+    }
+    if (GUARDIA.trampa) {
+      const W = ctx.canvas.width;
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1;
+      ctx.fillStyle = 'rgba(122, 0, 16, .9)'; ctx.fillRect(0, W * .93, W, W * .07);
+      ctx.fillStyle = '#fff'; ctx.font = `bold ${Math.round(W * .034)}px Verdana, sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('🚨 PARTIDA CON TRAMPA · NO CUENTA 🚨', W / 2, W * .965);
+      ctx.restore();
     }
   }
 
@@ -1739,7 +1822,8 @@ const HG = (() => {
   function share() {
     const link = location.origin + location.pathname;
     const names = G.winners.map((p) => p.m.name).join(' y ');
-    const text = `${names} ganó los Juegos del Hambre de los PNDJs con ${G.weapon[0]} ${G.weapon[1]}. Haz los tuyos en ${link}`;
+    const text = `${names} ganó los Juegos del Hambre de los PNDJs con ${G.weapon[0]} ${G.weapon[1]}` +
+      `${GUARDIA.trampa ? ' (🚨 partida con trampa, no cuenta)' : ''}. Haz los tuyos en ${link}`;
     navigator.clipboard.writeText(text).then(() => toast('¡Resultado copiado!'), () => toast('No se pudo copiar'));
   }
 
@@ -1753,9 +1837,10 @@ const HG = (() => {
     return { canvas: cv, total: scenes.reduce((a, s) => a + s.dur, 0) };
   }
 
-  return { start, next, stop, setSpeed, exportVideo, share, simulate, preview,
-           get speed() { return speed; }, get active() { return !!G && G.step !== 'end'; } };
+  return Object.freeze({ start, next, stop, setSpeed, exportVideo, share, simulate, preview,
+           get speed() { return speed; }, get active() { return !!G && G.step !== 'end'; } });
 })();
+Object.defineProperty(globalThis, 'HG', { value: HG, enumerable: true });
 
 $('hgNext').onclick = HG.next;
 $('hgVideo').onclick = HG.exportVideo;
@@ -1770,3 +1855,4 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowRight') { e.preventDefault(); HG.next(); }
   else if (/^[1-5]$/.test(e.key)) HG.setSpeed(+e.key);
 });
+}

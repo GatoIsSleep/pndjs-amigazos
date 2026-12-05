@@ -9,12 +9,12 @@
 //  · ESTADOS: los 20 estados que se ganan jugando. Al llegar a su nivel máximo están "HASTA EL PALO".
 //  · OBJETOS: lo que se puede llevar en la mochila.
 
-const STATS = [
+const STATS = GUARDIA.sellar([
   ['fuerza', '👊', 'Fuerza'], ['vel', '👟', 'Velocidad'], ['punt', '🎯', 'Puntería'], ['sigilo', '👤', 'Sigilo'],
   ['ingenio', '🧠', 'Ingenio'], ['suerte', '✨', 'Suerte'], ['carisma', '💬', 'Carisma'], ['cordura', '💭', 'Cordura'],
-];
+], 'STATS');
 
-const RASGOS = {
+const RASGOS = GUARDIA.sellar({
   // ---------- Buenos ----------
   fuerza:          { tipo: 'g', em: '💪', nombre: 'Fuerza bruta', st: { fuerza: 3 } },
   velocidad:       { tipo: 'g', em: '⚡', nombre: 'Velocidad de rayo', st: { vel: 3 }, r: { desastre: -.25, lento: -.6 } },
@@ -57,11 +57,11 @@ const RASGOS = {
   curiosidad:      { tipo: 'b', em: '🔦', nombre: 'Curiosidad peligrosa', st: {}, r: { trampa: .45, bestia: .3, curiosidad: .9 } },
   mala_suerte:     { tipo: 'b', em: '🐈‍⬛', nombre: 'Mala suerte', st: { suerte: -3 }, r: { accidente: .4 } },
   impulsividad:    { tipo: 'b', em: '💥', nombre: 'Impulsividad', st: { sigilo: -1 }, r: { pelea: .15 }, x: { aggro: .5 } },
-};
+}, 'RASGOS');
 
 // bueno: si es positivo para quien lo tiene · tick: salud que quita por fase y nivel
 // decay: niveles que pierde solo ("fase" cada fase, "noche" al dormir, "dia" al amanecer)
-const ESTADOS = {
+const ESTADOS = GUARDIA.sellar({
   desconfianza:  { em: '🤨', nombre: 'Desconfianza', max: 2, bueno: false, st: { carisma: -1 }, r: { traicion: -.35 }, desc: 'Le han traicionado. En el máximo no se alía con nadie.' },
   traidor:       { em: '🐍', nombre: 'Traidor', max: 3, bueno: false, st: { carisma: -1.5 }, r: { pelea: .15 }, desc: 'Ha traicionado a alguien. Nadie se fía y le buscan.' },
   cojera:        { em: '🦶', nombre: 'Cojera', max: 3, bueno: false, st: { vel: -2 }, r: { lento: .5, pelea: .3, caida: .3, desastre: .25 }, desc: 'Se torció algo. Mucho más lento y es presa fácil.' },
@@ -82,10 +82,10 @@ const ESTADOS = {
   venganza:      { em: '😡', nombre: 'Sed de venganza', max: 3, bueno: true, st: { fuerza: 1 }, desc: 'Perdió a un aliado. Ahora va a por todas.' },
   asesino:       { em: '💀', nombre: 'Racha asesina', max: 3, bueno: true, st: { fuerza: .5, cordura: -.5 }, r: { pelea: .1 }, desc: 'Cada eliminación le hace más temido.' },
   locura:        { em: '🤪', nombre: 'Al borde de la locura', max: 1, bueno: false, st: { punt: -2, carisma: -2 }, r: { accidente: .3 }, desc: 'La arena le está afectando.' },
-};
+}, 'ESTADOS');
 
 // st: estadísticas que da mientras lo tiene
-const OBJETOS = {
+const OBJETOS = GUARDIA.sellar({
   comida:   { em: '🥫', nombre: 'Provisiones' },
   arma:     { em: '🗡️', nombre: 'Arma', st: { fuerza: 2 } },
   arco:     { em: '🏹', nombre: 'Arco', st: { punt: 2 } },
@@ -93,10 +93,10 @@ const OBJETOS = {
   manta:    { em: '🧣', nombre: 'Manta' },
   gafas:    { em: '🥽', nombre: 'Gafas de visión nocturna' },
   mapa:     { em: '🗺️', nombre: 'Mapa', st: { ingenio: 1 } },
-};
+}, 'OBJETOS');
 
 // Asignaciones (pndjs-atributos.json, 5 dic 2026). Quien no aparezca recibe rasgos al azar.
-const ASIGNACIONES = {
+const ASIGNACIONES = GUARDIA.sellar({
   '795129671871889459': [['lealtad', 'pulmones'], ['rencor', 'ronquidos']],
   '758731316031389766': [['lealtad', 'sangre_fria'], ['confianza_ciega', 'bocazas']],
   '1074836341101174847': [['agilidad', 'lealtad'], ['panico', 'mala_suerte']],
@@ -129,4 +129,4 @@ const ASIGNACIONES = {
   '644312172112904228': [['intuicion', 'instinto'], ['distraccion', 'bocazas']],
   '795702189485719572': [['instinto', 'velocidad'], ['ronquidos', 'sueno_profundo']],
   '1182506770069983255': [['estrategia', 'carisma'], ['traicion', 'cobardia']],
-};
+}, 'ASIGNACIONES');

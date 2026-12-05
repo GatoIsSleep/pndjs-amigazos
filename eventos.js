@@ -8,7 +8,7 @@
 //   "1:!cojera" / "1:!-agotamiento" sube o baja un nivel de un estado (ver ESTADOS en atributos.js)
 //   "123:alianza" / "12:rompe"      forma o rompe alianzas · "1:sinalianza" deja su alianza · "1:traiciona" traiciona a sus aliados
 //   "T12"                           {1} traiciona a {2} · "#agua" etiqueta de peligro para los rasgos (agua, caida, veneno, fuego…)
-const EVENTOS = {
+const EVENTOS = GUARDIA.sellar({
   // ---------- Día 1, mañana: la Cornucopia ----------
   sangre: [
     '|{1} agarra una mochila naranja y sale corriendo.|1:+comida',
@@ -431,11 +431,11 @@ const EVENTOS = {
       ],
     },
   ],
-};
+}, 'EVENTOS');
 
 // Armas para la animación del ganador
-const ARMAS = [
+const ARMAS = GUARDIA.sellar([
   ['🏹', 'Arco'], ['🗡️', 'Daga'], ['⚔️', 'Espadas'], ['🔱', 'Tridente'], ['🪓', 'Hacha'],
   ['🔨', 'Martillo'], ['🪃', 'Bumerán'], ['🧨', 'Dinamita'], ['🍳', 'Sartén'], ['🪄', 'Varita mágica'],
   ['🔪', 'Cuchillo'], ['🛡️', 'Escudo'], ['⛏️', 'Pico'], ['🪝', 'Garfio'], ['🎸', 'Guitarra eléctrica'],
-];
+], 'ARMAS');
