@@ -924,11 +924,22 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ---------- Carga ----------
+// Primero la lista al momento de Discord (Worker); si tarda o falla, la copia del repo (se actualiza sola cada rato).
+async function cargarMiembros() {
+  if (LB_API) {
+    try {
+      const r = await fetch(`${LB_API}/miembros`, { cache: 'no-store', signal: AbortSignal.timeout(5000) });
+      const d = r.ok && await r.json();
+      if (d && Array.isArray(d.members) && d.members.length >= 2) return d.members;
+    } catch {}
+  }
+  const r = await fetch('data/members.json', { cache: 'no-store' });
+  if (!r.ok) throw new Error(r.status);
+  return (await r.json()).members || [];
+}
 (async () => {
   try {
-    const r = await fetch('data/members.json', { cache: 'no-store' });
-    if (!r.ok) throw new Error(r.status);
-    members = GUARDIA.sellar((await r.json()).members || [], 'members');
+    members = GUARDIA.sellar(await cargarMiembros(), 'members');
   } catch {
     $('msgtext').textContent = 'Todavía no hay datos del servidor. Se cargan en la primera sincronización.';
     return show('msg');

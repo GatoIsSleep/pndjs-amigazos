@@ -1,5 +1,8 @@
 // Worker de Cloudflare: guarda los campeones de cada partida y devuelve la leaderboard.
 // Cada conexión (IP) solo puede sumar una vez a cada PNDJ.
+// También da la lista de PNDJs leída de Discord al momento (/miembros), para que las fotos nuevas salgan enseguida.
+import { leerMiembros } from '../../scripts/miembros.mjs';
+
 const SITE = 'https://gatoissleep.github.io';
 const MEMBERS_URL = `${SITE}/pndjs-amigazos/data/members.json`;
 const ALLOWED = new Set([SITE, 'http://127.0.0.1:8765', 'http://localhost:8765']);
@@ -27,12 +30,38 @@ async function sha256(text) {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-// Solo se aceptan votos para PNDJs que están en el juego
-async function memberIds() {
-  const r = await fetch(MEMBERS_URL, { cf: { cacheTtl: 300, cacheEverything: true } });
+const FRESCO = 60 * 1000; // la lista de Discord se vuelve a pedir como mucho una vez por minuto
+
+async function desdeGitHub() {
+  const r = await fetch(MEMBERS_URL, { cf: { cacheTtl: 60, cacheEverything: true } });
   if (!r.ok) throw new Error(`members.json ${r.status}`);
-  const { members } = await r.json();
-  return new Set(members.map((m) => m.id));
+  return (await r.json()).members;
+}
+
+// Lista de PNDJs: la guardada en D1 si tiene menos de un minuto; si no, se lee de Discord.
+// Si Discord falla, vale la última guardada; y si no hay ninguna, la copia de GitHub.
+async function miembros(env) {
+  const row = await env.DB.prepare('SELECT v, t FROM cache WHERE k = ?').bind('miembros').first();
+  if (row && Date.now() - row.t < FRESCO) return JSON.parse(row.v);
+  if (env.DISCORD_TOKEN && env.GUILD_ID) {
+    try {
+      const list = await leerMiembros({ token: env.DISCORD_TOKEN, guild: env.GUILD_ID, role: env.ROLE_ID || '' });
+      if (list.length) {
+        await env.DB.prepare('INSERT OR REPLACE INTO cache (k, v, t) VALUES (?, ?, ?)')
+          .bind('miembros', JSON.stringify(list), Date.now()).run();
+        return list;
+      }
+    } catch (e) {
+      console.error(e);
+    }
+  }
+  if (row) return JSON.parse(row.v);
+  return desdeGitHub();
+}
+
+// Solo se aceptan votos para PNDJs que están en el juego
+async function memberIds(env) {
+  return new Set((await miembros(env)).map((m) => m.id));
 }
 
 async function top(env) {
@@ -55,11 +84,15 @@ export default {
         return json({ top: await top(env) }, 200, h);
       }
 
+      if (url.pathname === '/miembros' && req.method === 'GET') {
+        return json({ members: await miembros(env) }, 200, h);
+      }
+
       if (url.pathname === '/win' && req.method === 'POST') {
         if (!ALLOWED.has(origin)) return json({ error: 'origen no permitido' }, 403, h);
         const body = await req.json().catch(() => ({}));
         const id = String(body.id || '');
-        if (!/^\d{15,22}$/.test(id) || !(await memberIds()).has(id)) {
+        if (!/^\d{15,22}$/.test(id) || !(await memberIds(env)).has(id)) {
           return json({ error: 'PNDJ desconocido' }, 400, h);
         }
         const ip = req.headers.get('CF-Connecting-IP') || 'desconocida';

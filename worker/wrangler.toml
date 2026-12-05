@@ -6,3 +6,6 @@ compatibility_date = "2026-11-01"
 binding = "DB"
 database_name = "pndjs-leaderboard"
 database_id = "c6dbcaf9-80eb-4a20-a133-628e2fdc02b1"
+
+[vars]
+GUILD_ID = "1383334295774691370"
