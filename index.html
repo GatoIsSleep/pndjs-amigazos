@@ -246,6 +246,77 @@
   .hg-grid .hg-face { width: auto; }
   .hg-grid .hg-face.dead { opacity: .55; }
   #hgNext { min-width: 220px; }
+  .hg-speed { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 16px; background: #fff; }
+  .hg-speed span { font-size: 11px; color: var(--muted); padding: 0 4px 0 6px; }
+  .hg-speed button { font: bold 12px Verdana, sans-serif; border: 0; border-radius: 12px; padding: 4px 8px; background: transparent;
+                     color: var(--p4); cursor: pointer; }
+  .hg-speed button:hover { background: #f1e6ff; }
+  .hg-speed button.on { background: linear-gradient(#cf9bf7, #8a3ad6); color: #fff; }
+  .hg-timer { flex-basis: 100%; height: 4px; border-radius: 2px; background: #eadcf8; overflow: hidden; }
+  .hg-timer div { height: 100%; width: 0; background: linear-gradient(90deg, var(--p3), #ff5fb8); }
+  .hg-timer.off { visibility: hidden; }
+  .hg-ev { scroll-margin-bottom: 110px; }
+  .hg-ev.auto { border-left-color: #e0a000; background: #fffcf0; }
+  .hg-ev.near { border-left-color: #1f9d55; background: #f3fbf6; }
+  .hg-body { flex: 1; min-width: 0; display: grid; gap: 4px; }
+  .hg-near { margin: 0; font-size: 11px; color: var(--muted); font-style: italic; }
+  .hg-saved { margin: 0; font-size: 11px; font-weight: bold; color: #1a7f45; }
+  .hg-note { margin: 0; font-size: 11px; font-weight: bold; color: var(--p4); }
+  .hg-fx { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+  .hg-face.xs { width: 20px; border-width: 1px; }
+  .hg-chip { font-size: 10.5px; font-weight: bold; padding: 1px 7px; border-radius: 9px; white-space: nowrap; }
+  .hg-chip.up { background: #e6f7ec; color: #1a7f45; }
+  .hg-chip.down { background: #fde8ee; color: #c0173d; }
+  .hg-chip.item { background: #eef0ff; color: #3a3fa8; }
+  .hg-chip.palo { background: linear-gradient(90deg, #ff3d00, #ffb300); color: #fff; text-shadow: 0 1px 1px rgba(0, 0, 0, .35);
+                  animation: palo .8s ease-in-out infinite alternate; }
+  @keyframes palo { to { box-shadow: 0 0 9px #ff7a00; } }
+  .hg-hint { text-align: center; font-size: 12px; color: var(--muted); margin: 0 0 8px; }
+  .hg-intro .mini { width: 78px; }
+  .mini .hg-traits { display: flex; justify-content: center; gap: 2px; padding: 0 0 4px; }
+  .hg-traits i { font-style: normal; font-size: 11px; width: 17px; height: 17px; display: grid; place-items: center; border-radius: 50%; }
+  .hg-traits i.g { background: #d9f3e3; }
+  .hg-traits i.b { background: #fbd9e2; }
+  .hg-round { margin-top: 10px; padding: 8px 12px 12px; border: 1px dashed var(--line); border-radius: 8px; background: #fbf8ff; }
+  .hg-round h4, .hg-events > h4 { margin: 8px 0 6px; color: var(--p4); font: bold 14px "Trebuchet MS", sans-serif; text-align: center; }
+  .hg-round h4 small, .hg-events > h4 small { font: normal 11px Verdana, sans-serif; color: var(--muted); }
+  .hg-status { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+  .hg-st { display: flex; gap: 6px; align-items: center; padding: 5px; background: #fff; border: 1px solid #e3d6f2; border-radius: 6px; }
+  .hg-st:hover, .hg-st:focus-visible { border-color: var(--p3); box-shadow: 0 0 0 2px rgba(122, 43, 201, .2); outline: none; }
+  .hg-st .photo { width: 34px; flex-shrink: 0; }
+  .hg-st-i { flex: 1; min-width: 0; display: grid; gap: 2px; }
+  .hg-st-i b { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hg-st-bars { display: grid; gap: 2px; }
+  .hg-bar { display: block; height: 5px; border-radius: 3px; background: #ece6f2; overflow: hidden; }
+  .hg-bar i { display: block; height: 100%; }
+  .hg-bar.hp i { background: linear-gradient(90deg, #e0304f, #ff6b81); }
+  .hg-bar.food i { background: linear-gradient(90deg, #f0a020, #ffcf5a); }
+  .hg-bar.stat i { background: linear-gradient(90deg, var(--p3), #c48af2); }
+  .hg-badges { font-size: 11px; line-height: 1.2; min-height: 1.2em; }
+  #hg [data-pid], #hgEnd [data-pid] { cursor: help; }
+  .hg-blood { position: fixed; inset: 0; z-index: 50; pointer-events: none; opacity: 0;
+              background: radial-gradient(ellipse at center, #b0101c, #4a0000 75%); mix-blend-mode: multiply; }
+  .hg-blood.on { animation: blood 1s ease-out; }
+  @keyframes blood { 0% { opacity: 0; } 12% { opacity: 1; } 100% { opacity: 0; } }
+  .hg-tip { position: fixed; z-index: 60; width: 300px; max-width: calc(100vw - 16px); padding: 10px 12px; background: #fff; color: var(--ink);
+            border: 2px solid var(--p3); border-radius: 10px; box-shadow: 0 8px 28px rgba(30, 0, 60, .45); font-size: 12px; pointer-events: none; }
+  .tt-head { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+  .tt-head .photo { width: 44px; flex-shrink: 0; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(40, 0, 80, .35); }
+  .tt-head b { display: block; color: var(--p4); font-size: 14px; overflow-wrap: anywhere; }
+  .tt-head small { color: var(--muted); font-size: 11px; }
+  .tt-traits { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; margin-bottom: 7px; }
+  .tt-tr { font-size: 10.5px; font-weight: bold; padding: 2px 6px; border-radius: 6px; }
+  .tt-tr.g { background: #e6f7ec; color: #1a7f45; }
+  .tt-tr.b { background: #fde8ee; color: #c0173d; }
+  .tt-tr em { font-style: normal; float: right; opacity: .85; margin-left: 4px; }
+  .tt-stats { display: grid; grid-template-columns: auto 1fr auto; gap: 3px 8px; align-items: center; }
+  .tt-l { white-space: nowrap; font-size: 11px; }
+  .tt-v { font-weight: bold; font-size: 11px; text-align: right; white-space: nowrap; }
+  .tt-v i { font-style: normal; font-size: 10px; }
+  .tt-v i.up { color: #1a7f45; }
+  .tt-v i.down { color: #c0173d; }
+  .tt-tags { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 7px; }
+  .tt-note { margin: 6px 0 0; font-size: 11px; color: var(--muted); }
   #hg { overflow: clip; }
   .hg-actions { position: sticky; bottom: 0; z-index: 5; margin: 12px -14px 0; padding: 10px 14px;
                 background: linear-gradient(rgba(251, 248, 255, 0), #fbf8ff 30%); }
@@ -324,7 +395,7 @@
               <label class="mode"><input type="radio" name="mode" value="duelo">
                 <span><b>⚔️ ¿A qué PNDJ prefieres?</b><small>Te enseñamos a los PNDJs de dos en dos y tú eliges con cuál te quedas, hasta descubrir a tu favorito.</small></span></label>
               <label class="mode"><input type="radio" name="mode" value="hambre">
-                <span><b>🔥 Juegos del Hambre</b><small>Los PNDJs entran en la arena: alianzas, suministros, peleas y desastres, día a día, hasta que gane uno.</small></span></label>
+                <span><b>🔥 Juegos del Hambre</b><small>Los PNDJs entran en la arena con sus rasgos: alianzas, traiciones, suministros, peleas y desastres, día a día, hasta que gane uno.</small></span></label>
             </div>
           </fieldset>
           <fieldset>
@@ -398,9 +469,13 @@
           <div class="hg-events" id="hgEvents"></div>
           <div class="actions hg-actions">
             <button class="btn grey" id="hgQuit">Salir</button>
+            <div class="hg-speed" id="hgSpeed" role="group" aria-label="Velocidad de los eventos">
+              <span>Velocidad</span><button data-v="1">x1</button><button data-v="2">x2</button><button data-v="3">x3</button><button data-v="4">x4</button><button data-v="5">x5</button>
+            </div>
             <button class="btn big" id="hgNext">Continuar »</button>
+            <div class="hg-timer off" id="hgTimer"><div id="hgTimerFill"></div></div>
           </div>
-          <p class="hint">Truco: pulsa Enter o → para avanzar.</p>
+          <p class="hint">Truco: Enter o → avanza (o muestra todo de golpe) · las teclas 1 a 5 cambian la velocidad.</p>
           <fieldset class="hg-tributes">
             <legend>Tributos</legend>
             <div class="hg-grid" id="hgGrid"></div>
@@ -428,6 +503,9 @@
         </div>
       </section>
 
+      <div class="hg-blood" id="hgBlood" aria-hidden="true"></div>
+      <div class="hg-tip hidden" id="hgTip" role="tooltip"></div>
+
       <div class="idle hidden" id="idle" aria-hidden="true">
         <img src="https://media.tenor.com/mQt6aO1o8gAAAAAi/sonic-hedgehog.gif" alt="">
       </div>
@@ -453,7 +531,7 @@
           <ol>
             <li>Elige el modo y cuántos PNDJs participan.</li>
             <li><b>Duelos:</b> pulsa sobre tu favorito de cada pareja hasta que quede uno.</li>
-            <li><b>Juegos del Hambre:</b> pulsa Continuar para pasar la mañana, la tarde y la noche de cada día hasta que haya ganador. Al final puedes bajar el vídeo resumen.</li>
+            <li><b>Juegos del Hambre:</b> cada PNDJ lleva sus 2 rasgos buenos y 2 malos con una intensidad al azar. Los eventos van saliendo solos (cada 5 s, o más rápido con x2–x5) y cambian su salud, hambre, estadísticas y estados. Pasa el ratón por un tributo para ver su ficha. Al final puedes bajar el vídeo resumen.</li>
           </ol>
         </div>
       </section>
@@ -857,6 +935,7 @@ document.addEventListener('keydown', (e) => {
 })();
 </script>
 <script src="eventos.js"></script>
+<script src="atributos.js"></script>
 <script src="hambre.js"></script>
 </body>
 </html>
