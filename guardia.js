@@ -289,6 +289,41 @@ const GUARDIA = (() => {
       } finally { prof--; drenar(); }
     };
     if (trampa) addEventListener('DOMContentLoaded', () => cartel(true));
+
+    // ---------- 4. Inspeccionar abierto: la página se cierra ----------
+    // Con las herramientas de desarrollo abiertas, `debugger` detiene el código (y se nota por el tiempo que pasa
+    // parado) y la consola tarda mucho más en preparar una tabla grande. Cualquiera de las dos cierra la página.
+    // El `debugger` se crea nuevo cada vez para que «Never pause here» no sirva.
+    const ahora = performance.now.bind(performance), espera = setTimeout, Fn = Function;
+    const { table, log, clear } = console;
+    const filas = Array.from({ length: 60 }, (_, i) => { const o = {}; for (let j = 0; j < 60; j++) o['c' + j] = i * j; return o; });
+    let cerrada = false;
+    function cerrar(por) {
+      if (cerrada) return;
+      cerrada = true;
+      try { mo && mo.disconnect(); } catch { /* nada */ }
+      try { localStorage.setItem('pndj-inspeccionar', JSON.stringify({ t: Date.now(), por })); } catch { /* nada */ }
+      try { close(); } catch { /* solo funciona en pestañas abiertas por script */ }
+      location.replace('about:blank');
+    }
+    function consolaAbierta() {
+      const a = ahora(); apply(table, console, [filas]);
+      const b = ahora(); apply(log, console, [filas]);
+      const c = ahora(); apply(clear, console, []);
+      return b - a > Math.max(40 * (c - b), 15);
+    }
+    let nCons = 0;
+    function comprobar() {
+      if (cerrada) return;
+      const t = ahora();
+      Fn('debugger')();
+      if (ahora() - t > 150) return cerrar('debugger');
+      // Dos lecturas seguidas para no confundir un tirón del ordenador con la consola abierta
+      nCons = consolaAbierta() ? nCons + 1 : 0;
+      if (nCons >= 2) return cerrar('consola');
+      espera(comprobar, 700);
+    }
+    comprobar();
   }
 
   return freeze({
