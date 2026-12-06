@@ -14,7 +14,8 @@ const HG = (() => {
   const MULTS = [0.5, 1, 1.5, 2];
   const CORE = STATS.map((s) => s[0]);
   const ARENA_TAG = { 'Lluvia ácida': 'acido', 'Incendio forestal': 'fuego', 'Mutos lobo': 'bestia', 'Inundación': 'agua',
-                      'Terremoto': 'caida', 'Niebla venenosa': 'gas', 'Rastrevíspulas': 'avispas' };
+                      'Terremoto': 'caida', 'Niebla venenosa': 'gas', 'Rastrevíspulas': 'avispas', 'Ventisca': 'frio',
+                      'Tormenta eléctrica': 'fuego' };
   function wpick(arr, w) {
     const ws = arr.map(w);
     let r = Math.random() * ws.reduce((a, b) => a + b, 0);
@@ -42,8 +43,12 @@ const HG = (() => {
       else { const [pos, what] = tok.split(':'); eff.push({ ps: [...pos].map((c) => +c - 1).filter((i) => i < n), what }); }
     }
     const has = (re) => eff.some((e) => re.test(e.what));
+    // ¿Le hace algo malo a otro? (en equipos, esos eventos no se dan entre compañeros)
+    const malo = (w) => /^-\w|^\w+-\d|^!(herida|cojera|intoxicacion|hipotermia|paranoia|desconfianza|quemaduras|agotamiento|malafama)$/.test(w);
+    const hostil = betray.length > 0 || has(/^traiciona$|^rompe$|^sinalianza$/) || eff.some((e) => e.ps.length && !e.ps.includes(0) && malo(e.what)) ||
+      /roba|quita|ataca|asusta|empuja|pelea|persigue|abandona|apuñala|vende|engaña|piedra|echa a/i.test(text);
     return {
-      raw: s, text, n, deaths, kills, acc, tags: [...tags], eff, betray,
+      raw: s, text, n, deaths, kills, acc, tags: [...tags], eff, betray, hostil,
       food: has(/^hambre-|^\+comida/), heal: has(/^salud\+/), sponsor: has(/^!favorito/), ally: has(/^alianza/),
       rest: has(/^!-agotamiento/), leave: has(/^sinalianza/), betrayer: betray.length > 0 || has(/^traiciona/),
     };
@@ -53,6 +58,7 @@ const HG = (() => {
     dia: EVENTOS.dia.map((e) => parse(e)),
     noche: EVENTOS.noche.map((e) => parse(e)),
     banquete: EVENTOS.banquete.map((e) => parse(e)),
+    equipo: EVENTOS.equipo.map((e) => parse(e)),
     arena: EVENTOS.arena.map((a) => ({ ...a, eventos: a.eventos.map((e) => parse(e, ARENA_TAG[a.nombre])) })),
   };
 
@@ -65,6 +71,37 @@ const HG = (() => {
   const alive = () => G.players.filter((p) => p.alive);
   const plain = (tpl, ps) => tpl.replace(/\{(\d)\}/g, (_, i) => ps[i - 1].m.name);
   const cause = (p) => p.causa || (p.by ? `por ${p.by.map((k) => k.m.name).join(' y ')}` : 'accidente');
+
+  // ---------- Equipos ----------
+  // En el modo por equipos los compañeros nunca se atacan entre sí. Dos equipos pueden sellar un pacto
+  // (todos sus miembros pasan a ser aliados)… hasta que alguien con Traición en la sangre lo rompe.
+  const COLORES = [
+    ['🔴', 'Rojo', '#e0304f'], ['🔵', 'Azul', '#2f7bea'], ['🟢', 'Verde', '#22a35a'], ['🟡', 'Amarillo', '#d9a400'],
+    ['🟣', 'Morado', '#8f3fdc'], ['🟠', 'Naranja', '#f07a1a'], ['⚫', 'Negro', '#333333'], ['⚪', 'Blanco', '#9a9aa6'],
+    ['🟤', 'Marrón', '#8b5a2b'], ['🩷', 'Rosa', '#ff5fb8'], ['🩵', 'Celeste', '#2fb3d9'], ['🩶', 'Gris', '#7c7c86'],
+    ['💜', 'Lila', '#b07ae8'], ['💚', 'Lima', '#6fbf2a'], ['🧡', 'Mandarina', '#ff8c2e'], ['❤️', 'Carmesí', '#a3102f'],
+  ];
+  const colorEq = (i) => COLORES[i] ? { em: COLORES[i][0], nombre: `Equipo ${COLORES[i][1]}`, color: COLORES[i][2] }
+    : { em: '🏳️', nombre: `Distrito ${i + 1}`, color: '#6e5a86' };
+  const companeros = (p) => p.team ? p.team.miembros.filter((q) => q !== p && q.alive) : [];
+  const mismo = (a, b) => !!(a && b && a.team && a.team === b.team);
+  const vivosEq = (t) => t.miembros.filter((p) => p.alive);
+  const equiposVivos = () => G.teams.filter((t) => t.miembros.some((p) => p.alive));
+  const parEq = (a, b) => a.id < b.id ? `${a.id}-${b.id}` : `${b.id}-${a.id}`;
+  const pactados = (a, b) => G.pactos.has(parEq(a, b));
+  const socios = (t) => equiposVivos().filter((u) => u !== t && pactados(t, u));
+  const nomEq = (t) => `${t.em} ${t.nombre}`;
+  // ¿Se ha terminado la partida? (quedan los tributos o equipos que pide la condición)
+  function terminado() {
+    return G.teams ? equiposVivos().length <= G.target : alive().length <= G.target;
+  }
+  // ¿Puede caer {q} (además de los que ya van a caer en este mismo evento) sin pasarse del final?
+  function puedeMorir(q, ya = []) {
+    if (!q || !q.alive) return false;
+    const fuera = new Set([...ya, q]);
+    if (!G.teams) return alive().filter((p) => !fuera.has(p)).length >= G.target;
+    return G.teams.filter((t) => t.miembros.some((p) => p.alive && !fuera.has(p))).length >= G.target;
+  }
 
   // =====================================================================
   //  Tributos: rasgos, estadísticas, objetos y estados
@@ -189,10 +226,16 @@ const HG = (() => {
   const aggro = (p) => clamp(1 + tx(p, 'aggro') + .3 * lvl(p, 'venganza') + .2 * lvl(p, 'asesino') + .3 * lvl(p, 'locura'), .15, 4);
   function vulnerability(q, killers, ctx) {
     const e = eff(q);
+    if (killers.some((k) => mismo(k, q))) return 0; // a los compañeros de equipo no se les toca
     let w = risk(q, ['pelea', ...ctx]) * (1 + (100 - q.salud) / 80) *
             clamp(1 - (e.sigilo - 5) * .08, .3, 2) * clamp(1 - (e.vel - 5) * .05, .4, 1.6) * (1 + .5 * lvl(q, 'cojera'));
     if (killers.some((k) => k.allies.has(q))) w *= killers.some((k) => tx(k, 'betray') > 0 || lvl(k, 'traidor')) ? .5 : .1;
     for (const a of q.allies) if (a.alive) w *= 1 - clamp(tx(a, 'leader'), 0, .6);
+    // Los equipos protegen a los suyos, y van a por el equipo que les traicionó
+    if (G.teams) {
+      w *= 1 - clamp(companeros(q).reduce((s, a) => s + tx(a, 'leader') * .5, 0), 0, .5);
+      if (killers.some((k) => G.rivales.has(parEq(k.team, q.team)))) w *= 2.5;
+    }
     return Math.max(w, .02);
   }
   // Qué tan bien le viene un evento no mortal al protagonista (el juego "piensa" un poco)
@@ -229,7 +272,40 @@ const HG = (() => {
       q.mod[k] = clamp(q.mod[k] + v, -4, 4);
     }
   }
+  // ---------- Pactos entre equipos ----------
+  function pactar(a, b, T) {
+    if (a === b || pactados(a, b)) return false;
+    G.pactos.add(parEq(a, b));
+    G.rivales.delete(parEq(a, b));
+    for (const p of vivosEq(a)) for (const q of vivosEq(b)) { T.touch(p); T.touch(q); p.allies.add(q); q.allies.add(p); }
+    T.note(`🤝 Pacto entre el ${nomEq(a)} y el ${nomEq(b)}`);
+    return true;
+  }
+  // Se rompe el pacto: dejan de ser aliados y, si hubo traición, el equipo traicionado jura venganza
+  function romperPacto(a, b, T, traidor) {
+    if (!pactados(a, b)) return;
+    G.pactos.delete(parEq(a, b));
+    for (const p of a.miembros) for (const q of b.miembros) { p.allies.delete(q); q.allies.delete(p); }
+    if (!traidor) return;
+    G.rivales.add(parEq(a, b));
+    const vict = traidor.team === a ? b : a;
+    for (const v of vivosEq(vict)) {
+      T.touch(v);
+      addEst(v, 'desconfianza', 1); addEst(v, 'venganza', 1);
+      v.vengar.add(traidor); v.enemigos.add(traidor);
+    }
+    T.note(`💔 Pacto roto: ${traidor.m.name} traiciona al ${nomEq(vict)}, que jura venganza`);
+  }
   function ally(who, T) {
+    if (G.teams) {
+      // Entre compañeros no hace falta; entre equipos distintos, se sella un pacto
+      const teams = [...new Set(who.map((q) => q.team))];
+      if (teams.length < 2) return;
+      const nope = who.find((q) => lvl(q, 'desconfianza') >= ESTADOS.desconfianza.max);
+      if (nope) { T.note(`🤨 ${nope.m.name} no se fía de nadie y se niega a pactar`); return; }
+      for (let i = 0; i < teams.length; i++) for (let j = i + 1; j < teams.length; j++) pactar(teams[i], teams[j], T);
+      return;
+    }
     let made = false;
     for (const a of who) for (const b of who) {
       if (a === b || a.allies.has(b)) continue;
@@ -248,12 +324,21 @@ const HG = (() => {
     if (tm(v, 'rencor')) addEst(v, 'venganza', 1);
     T.note(wasMax ? `🗡️ ${a.m.name} traiciona a ${v.m.name}, que ya estaba HASTA EL PALO de traiciones`
                   : `🗡️ ${a.m.name} traiciona a ${v.m.name}`);
+    if (G.teams && !mismo(a, v)) romperPacto(a.team, v.team, T, a);
   }
   function betrayAll(q, T) {
     const vs = [...q.allies].filter((v) => v.alive);
     for (const v of vs) betray(q, v, T);
   }
   function leave(q, T) {
+    if (G.teams) {
+      const ss = socios(q.team);
+      if (!ss.length) return;
+      for (const t of ss) romperPacto(q.team, t, T, null);
+      addEst(q, 'solitario', 1);
+      T.note(`🐺 ${q.m.name} convence a su equipo de ir por libre: se acaba el pacto con ${listJoin(ss.map((t) => 'el ' + nomEq(t)))}`);
+      return;
+    }
     if (!q.allies.size) return;
     for (const a of q.allies) { T.touch(a); a.allies.delete(q); }
     q.allies.clear();
@@ -275,7 +360,11 @@ const HG = (() => {
       const who = idx.map((i) => ps[i]).filter((q) => q && q.alive);
       if (!who.length) continue;
       if (what === 'alianza') { if (who.length > 1) ally(who, T); continue; }
-      if (what === 'rompe') { for (const a of who) for (const b of who) a.allies.delete(b); continue; }
+      if (what === 'rompe') {
+        for (const a of who) for (const b of who) a.allies.delete(b);
+        if (G.teams && who.length > 1 && !mismo(who[0], who[1])) romperPacto(who[0].team, who[1].team, T, null);
+        continue;
+      }
       for (const q of who) one(q, what, T);
     }
     for (const [a, v] of ev.betray) if (ps[a]?.alive && ps[v]?.alive) betray(ps[a], ps[v], T);
@@ -305,7 +394,7 @@ const HG = (() => {
       T.note(`🗡️ ${k.m.name} traiciona a su aliado ${v.m.name}`);
       for (const a of v.allies) if (a.alive && a !== k) { T.touch(a); addEst(a, 'desconfianza', 1); }
     }
-    for (const a of v.allies) if (a.alive && a !== k) { T.touch(a); addEst(a, 'venganza', 1); a.vengar.add(k); }
+    for (const a of new Set([...v.allies, ...companeros(v)])) if (a.alive && a !== k) { T.touch(a); addEst(a, 'venganza', 1); a.vengar.add(k); }
     v._tipo = tipo || 'pelea';
     kill(v, [k], '');
   }
@@ -323,7 +412,7 @@ const HG = (() => {
           }
         }
       }
-      for (const a of v.allies) if (a.alive && !(ks || []).includes(a)) { T.touch(a); addEst(a, 'venganza', 1); (ks || []).forEach((k) => a.vengar.add(k)); }
+      for (const a of new Set([...v.allies, ...companeros(v)])) if (a.alive && !(ks || []).includes(a)) { T.touch(a); addEst(a, 'venganza', 1); (ks || []).forEach((k) => a.vengar.add(k)); }
       v._tipo = deathTipo(ev, !!ks);
       kill(v, ks, '');
     }
@@ -368,7 +457,7 @@ const HG = (() => {
       if (!q.alive) continue;
       mind(q);
       if (q.salud <= 0) {
-        if (alive().length > G.target) { q._tipo = T.tipo || 'herida'; kill(q, null, T.causa || 'por sus heridas'); } else q.salud = 1;
+        if (puedeMorir(q)) { q._tipo = T.tipo || 'herida'; kill(q, null, T.causa || 'por sus heridas'); } else q.salud = 1;
       }
     }
     const dead = [...touched].filter(([q, t]) => t.alive && !q.alive).map(([q]) => q);
@@ -469,9 +558,10 @@ const HG = (() => {
   function stepEvent() {
     const ph = G.ph;
     ph.left = ph.left.filter((p) => p.alive);
-    if (!ph.left.length || alive().length <= G.target) return null;
+    if (!ph.left.length || terminado()) return null;
     const take = (q) => { ph.left.splice(ph.left.indexOf(q), 1); return q; };
-    const maxDeaths = alive().length - G.target;
+    const maxDeaths = G.teams ? alive().length - 1 : alive().length - G.target;
+    if (G.teams) { const r = stepEquipo(ph.left[0], take); if (r) return r; }
     if (Math.random() < REAC_P) { const r = reaction(ph.left[0], take); if (r) return r; }
     const wantFatal = maxDeaths > 0 && Math.random() < ph.pFatal;
     const n = ph.left.length;
@@ -482,20 +572,146 @@ const HG = (() => {
     if (fresh.length) cands = fresh;
     const ctxBase = phaseCtx();
 
-    const deadly = cands.filter((e) => e.deaths.length), safe = cands.filter((e) => !e.deaths.length);
-    if ((wantFatal && deadly.length) || !safe.length) return fatal(wpick(deadly, (e) => 1 / e.n), take, ctxBase);
-    {
-      // No mortal: el primero de la cola protagoniza el evento que mejor le encaja
-      const prot = ph.left[0];
-      const ev = wpick(safe, (e) => suit(prot, e) / e.n);
-      G.used.add(ev.raw);
-      const ps = [take(prot)];
-      for (let i = 1; i < ev.n; i++) {
-        const traitor = ev.betray.some(([a, v]) => a === 0 && v === i);
-        ps.push(take(traitor ? wpick(ph.left, (q) => (prot.allies.has(q) ? 4 : 1) * risk(q, ['traicion'])) : pickOne(ph.left)));
-      }
-      return record(ev.text, ps, (T) => applyEff(ev, ps, T));
+    const deadly = cands.filter((e) => e.deaths.length);
+    let safe = cands.filter((e) => !e.deaths.length);
+    if ((wantFatal && deadly.length) || !safe.length) {
+      const r = deadly.length ? fatal(wpick(deadly, (e) => 1 / e.n), take, ctxBase) : null;
+      if (r) return r;
+      if (!safe.length) safe = ph.pool.filter((e) => !e.deaths.length && e.n <= n);
+      if (!safe.length) { ph.left = []; return null; }
     }
+    // No mortal: el primero de la cola protagoniza el evento que mejor le encaja
+    const prot = ph.left[0];
+    if (G.teams) {
+      // Los eventos "malos" (robos, empujones…) no se dan entre compañeros de equipo
+      const otros = ph.left.filter((q) => q !== prot && !mismo(q, prot)).length;
+      const ok = safe.filter((e) => !e.hostil || e.n - 1 <= otros);
+      safe = ok.length ? ok : safe.filter((e) => e.n === 1);
+      if (!safe.length) { take(prot); return null; }
+    }
+    const ev = wpick(safe, (e) => suit(prot, e) / e.n);
+    G.used.add(ev.raw);
+    const ps = [take(prot)];
+    for (let i = 1; i < ev.n; i++) {
+      const traitor = ev.betray.some(([a, v]) => a === 0 && v === i);
+      let pool = ph.left;
+      if (G.teams && ev.hostil) { const c = ph.left.filter((q) => !ps.some((x) => mismo(x, q))); if (c.length) pool = c; }
+      const w = (q) => (traitor ? (prot.allies.has(q) ? 4 : 1) * risk(q, ['traicion']) : 1) *
+        (G.teams && !ev.hostil ? (mismo(q, prot) ? (ev.ally ? .3 : 3) : 1) : 1);
+      ps.push(take(wpick(pool, w)));
+    }
+    return record(ev.text, ps, (T) => applyEff(ev, ps, T));
+  }
+
+  // ---------- Modo por equipos: momentos del equipo y traiciones entre equipos ----------
+  function eventoEquipo(prot, take) {
+    const mates = shuffle(G.ph.left.filter((q) => q !== prot && mismo(q, prot)));
+    const opts = POOL.equipo.filter((e) => e.n - 1 <= mates.length);
+    if (!opts.length) return null;
+    const fresh = opts.filter((e) => !G.used.has(e.raw));
+    const ev = wpick(fresh.length ? fresh : opts, (e) => suit(prot, e) / e.n);
+    G.used.add(ev.raw);
+    const ps = [take(prot), ...mates.slice(0, ev.n - 1).map(take)];
+    const rec = record(ev.text, ps, (T) => applyEff(ev, ps, T));
+    rec.skill = [`${prot.team.em} ${prot.team.nombre}`, true];
+    return rec;
+  }
+  // Quien tiene Traición en la sangre (o ya es Traidor) acaba traicionando al equipo con el que pactó
+  function ganasDeTraicion(a) {
+    return tm(a, 'traicion') + .5 * lvl(a, 'traidor') + .3 * tm(a, 'sangre_fria') + .3 * lvl(a, 'locura');
+  }
+  const TRAICIONES = [
+    { id: 'fuego', fases: ['noche'], peso: 3,
+      txt: (t) => `{1} espera a que el ${nomEq(t)} se duerma y prende fuego a su campamento. 🔥` },
+    { id: 'fuego', fases: ['dia', 'banquete'], peso: 1.5,
+      txt: (t) => `{1} se ofrece a vigilar el campamento del ${nomEq(t)}… y en cuanto se van, le prende fuego. 🔥` },
+    { id: 'robo', peso: 2,
+      txt: (t) => `{1} se cuela en el campamento del ${nomEq(t)} y se lleva absolutamente todo lo que tenían.` },
+    { id: 'veneno', fases: ['dia', 'banquete'], peso: 2,
+      txt: (t) => `{1} echa unas bayas venenosas en el agua del ${nomEq(t)}, sus aliados.` },
+    { id: 'emboscada', fases: ['noche'], peso: 2,
+      txt: (t) => `En plena noche, {1} rompe el pacto y ataca al ${nomEq(t)} mientras duermen…` },
+    { id: 'minas', fases: ['dia'], peso: 1.5,
+      txt: (t) => `{1} le dice al ${nomEq(t)} que ha encontrado comida… y les lleva directos a un campo de minas.` },
+  ];
+  function traicionEquipo(a, t, take) {
+    const kind = G.ph.kind;
+    const tr = wpick(TRAICIONES.filter((x) => !x.fases || x.fases.includes(kind)), (x) => x.peso);
+    const vs = shuffle(vivosEq(t)).slice(0, 4);
+    for (const v of vs) if (G.ph.left.includes(v)) take(v);
+    if (G.ph.left.includes(a)) take(a);
+    const ps = [a, ...vs];
+    const tag = (q) => `{${ps.indexOf(q) + 1}}`;
+    let tpl = tr.txt(t);
+    let rec;
+    if (tr.id === 'emboscada') {
+      const v = wpick(vs, (q) => vulnerability(q, [a], ['noche', 'sueno']) || .01);
+      rec = atacar(a, v, { txt: tpl, ok: `…y acaba con ${tag(v)} antes de que pueda despertarse.`,
+        ko: `…pero ${tag(v)} se despierta a tiempo y huye con una herida.`, bonus: 2 * Math.max(1, tm(a, 'traicion')),
+        tags: ['sueno'], ps, okFx: (T) => romperPacto(a.team, t, T, a), koFx: (T) => romperPacto(a.team, t, T, a) });
+    } else {
+      const partes = [];
+      rec = record('', ps, (T) => {
+        const caen = [];
+        for (const v of vs) {
+          if (tr.id === 'robo') { for (const k of Object.keys(v.items)) while (v.items[k] > 0) { v.items[k]--; one(a, '+' + k, T); } addEst(v, 'paranoia', 1); continue; }
+          const ctx = tr.id === 'fuego' ? ['fuego', 'accidente'] : tr.id === 'veneno' ? ['veneno', 'accidente'] : ['trampa', 'accidente', 'caida'];
+          const p0 = { fuego: .26, veneno: .2, minas: .3 }[tr.id];
+          if (lvl(v, 'bendicion')) { addEst(v, 'bendicion', -1); partes.push(`${tag(v)} se salva de milagro`); continue; }
+          if (puedeMorir(v, caen) && Math.random() < clamp(p0 * risk(v, ctx), .05, .6)) {
+            caen.push(v);
+            partes.push({ fuego: `${tag(v)} no consigue salir de las llamas`, veneno: `${tag(v)} bebe demasiado y no lo supera`, minas: `${tag(v)} pisa una mina` }[tr.id]);
+            continue;
+          }
+          if (tr.id === 'fuego') { stat(v, 'salud', -(10 + rnd(12))); addEst(v, 'quemaduras', 1); for (const k of ['comida', 'manta', 'mapa']) delete v.items[k]; }
+          else if (tr.id === 'veneno') { stat(v, 'salud', -(8 + rnd(10))); addEst(v, 'intoxicacion', 1); }
+          else { stat(v, 'salud', -(10 + rnd(10))); addEst(v, 'cojera', 1); }
+          if (v.salud < 1) v.salud = 1;
+        }
+        const tipo = { fuego: 'fuego', veneno: 'veneno', minas: 'explosion' }[tr.id];
+        for (const v of caen) murder(a, v, T, tipo);
+        romperPacto(a.team, t, T, a);
+        addEst(a, 'traidor', 1);
+      });
+      const sobre = vs.filter((v) => v.alive);
+      if (tr.id === 'robo') tpl += ` Cuando vuelven, el campamento está vacío.`;
+      else {
+        if (tr.id === 'fuego' && sobre.length) partes.push(`${listJoin(sobre.map(tag))} escapa${sobre.length > 1 ? 'n' : ''} con quemaduras y sin provisiones`);
+        else if (tr.id === 'veneno' && sobre.length) partes.push(`${listJoin(sobre.map(tag))} se pasa${sobre.length > 1 ? 'n' : ''} el día vomitando`);
+        else if (tr.id === 'minas' && sobre.length) partes.push(`${listJoin(sobre.map(tag))} sale${sobre.length > 1 ? 'n' : ''} cojeando de milagro`);
+        const fr = partes.filter((x) => typeof x === 'string');
+        if (fr.length) tpl += ` ${listJoin(fr)}.`;
+      }
+      rec.tpl = tpl; rec.text = plain(tpl, ps);
+      for (const q of rec.dead) q.muerte.texto = rec.text;
+    }
+    const m = tm(a, 'traicion');
+    rec.skill = m ? [`${RASGOS.traicion.em} ${RASGOS.traicion.nombre} ×${fmt(m)} · ${a.m.name}`, false]
+                  : [`${ESTADOS.traidor.em} Traición entre equipos · ${a.m.name}`, false];
+    rec.kind = rec.kind === 'ev' ? 'ev traicion' : rec.kind;
+    return rec;
+  }
+  // Pacto entre equipos por iniciativa de alguien con carisma
+  function pactoEquipo(a, take) {
+    const libres = G.ph.left.filter((q) => q !== a && !mismo(q, a) && !pactados(q.team, a.team) && !G.rivales.has(parEq(q.team, a.team)));
+    if (!libres.length || lvl(a, 'desconfianza') >= ESTADOS.desconfianza.max) return null;
+    const b = take(wpick(libres, (q) => .5 + eff(q).carisma / 5));
+    take(a);
+    return record(`{1} y {2} se reúnen en secreto: el ${nomEq(a.team)} y el ${nomEq(b.team)} sellan un pacto.`, [a, b], (T) => pactar(a.team, b.team, T));
+  }
+  function stepEquipo(a, take) {
+    const kind = G.ph.kind;
+    if (kind === 'sangre' || kind === 'arena') return null;
+    const ss = socios(a.team);
+    const g = ganasDeTraicion(a);
+    if (ss.length && g > 0 && Math.random() < clamp(.22 * g, 0, .6)) return traicionEquipo(a, pickOne(ss), take);
+    // Cuando quedan pocos equipos, hasta el más leal se lo piensa
+    if (ss.length && equiposVivos().length <= 3 && !tx(a, 'loyal') && Math.random() < .04) return traicionEquipo(a, pickOne(ss), take);
+    if (!ss.length && equiposVivos().length > 3 && Math.random() < .05 * (1 + tx(a, 'ally') + (eff(a).carisma - 5) * .15)) {
+      const r = pactoEquipo(a, take); if (r) return r;
+    }
+    if (Math.random() < .2) return eventoEquipo(a, take);
+    return null;
   }
   // ---------- Reacciones (reacciones.js): los rasgos y estados provocan situaciones ----------
   const REAC_P = .38;
@@ -510,7 +726,7 @@ const HG = (() => {
       const n = R.n || 2;
       let ws = null;
       if (n > 1) {
-        ws = ph.left.filter((q) => q !== a).map((q) => [q, R.objetivo ? R.objetivo(q, a, H) : 1]).filter((x) => x[1] > 0);
+        ws = ph.left.filter((q) => q !== a && !mismo(q, a)).map((q) => [q, R.objetivo ? R.objetivo(q, a, H) : 1]).filter((x) => x[1] > 0);
         if (ws.length < n - 1) continue;
       }
       opts.push({ R, m, ws, n });
@@ -534,10 +750,10 @@ const HG = (() => {
     const ctx = phaseCtx(), tags = o.tags || [];
     const p = o.chance != null ? clamp(o.chance, .05, .85)
       : clamp(.28 + .07 * (power(atk, tags) + (o.bonus || 0) - defense(vic)) + (risk(vic, ['pelea', ...tags, ...ctx]) - 1) * .25, .08, .88);
-    const win = alive().length > G.target && Math.random() < p;
+    const win = puedeMorir(vic) && !mismo(atk, vic) && Math.random() < p;
     const ps = o.ps || [atk, vic];
     // Si falla, la víctima puede devolver el golpe (atacar también es arriesgado)
-    const counter = !win && !o.sinHerida && alive().length > G.target &&
+    const counter = !win && !o.sinHerida && puedeMorir(atk) && !mismo(atk, vic) &&
       Math.random() < clamp(.1 + .06 * (power(vic, []) - power(atk, [])) + .12 * tm(vic, 'sangre_fria'), .03, .4);
     const tpl = join(o.txt, win ? o.ok : o.ko) +
       (counter ? ` Antes de huir, {${ps.indexOf(vic) + 1}} se da la vuelta y acaba con {${ps.indexOf(atk) + 1}}.` : '');
@@ -554,7 +770,7 @@ const HG = (() => {
   function peligro(v, o) {
     const blessed = lvl(v, 'bendicion') > 0;
     const pr = clamp((o.p || .2) * risk(v, ['accidente', o.tipo, ...phaseCtx()]), .03, .7);
-    const dies = alive().length > G.target && !blessed && Math.random() < pr;
+    const dies = puedeMorir(v) && !blessed && Math.random() < pr;
     return record(join(o.txt, dies ? o.ok : o.ko), o.ps || [v], (T) => {
       if (dies) { v._tipo = o.tipo || 'otro'; kill(v, null, ''); return; }
       if (blessed) addEst(v, 'bendicion', -1);
@@ -565,6 +781,11 @@ const HG = (() => {
   }
   function duelo(a, b, o) {
     const aWins = Math.random() < clamp(.5 + .08 * (power(a, []) - power(b, [])), .15, .85);
+    if (!puedeMorir(aWins ? b : a) || mismo(a, b)) {
+      return record(join(o.txt, '…y tras una pelea eterna los dos acaban en el suelo, sin fuerzas para rematar.'), [a, b], () => {
+        stat(a, 'salud', -12); stat(b, 'salud', -12); a.salud = Math.max(a.salud, 1); b.salud = Math.max(b.salud, 1);
+      });
+    }
     return record(join(o.txt, aWins ? o.a : o.b), [a, b], (T) => {
       if (aWins) murder(a, b, T); else murder(b, a, T);
     });
@@ -588,20 +809,47 @@ const HG = (() => {
 
   function fatal(ev, take, ctxBase) {
     const ph = G.ph;
-    G.used.add(ev.raw);
     const ctx = [...ev.tags, ...ctxBase];
     const ps = new Array(ev.n);
-    // Asesinos: los más agresivos y fuertes · víctimas: las más vulnerables · accidentes: los más propensos
-    for (const i of new Set(ev.kills.flatMap((k) => k.killers))) {
-      if (!ps[i]) ps[i] = take(wpick(ph.left, (q) => aggro(q) * clamp(power(q, ev.tags) / 6, .25, 3)));
+    // Se eligen sin sacarlos de la cola: si no hay combinación válida (p. ej. en equipos), no pasa nada
+    const pool = ph.left.slice();
+    const pick = (w) => {
+      const c = pool.filter((q) => w(q) > 0);
+      if (!c.length) return null;
+      const q = wpick(c, w);
+      pool.splice(pool.indexOf(q), 1);
+      return q;
+    };
+    const muertos = [];
+    // Asesinos: los más agresivos y fuertes (si son varios, mejor compañeros o aliados)
+    // · víctimas: las más vulnerables (nunca de su equipo) · accidentes: los más propensos
+    const kIdx = [...new Set(ev.kills.flatMap((k) => k.killers))];
+    for (const i of kIdx) {
+      if (ps[i]) continue;
+      const first = kIdx.map((j) => ps[j]).find(Boolean);
+      ps[i] = pick((q) => aggro(q) * clamp(power(q, ev.tags) / 6, .25, 3) * (first && (mismo(q, first) || first.allies.has(q)) ? 4 : 1));
+      if (!ps[i]) return null;
     }
     for (const k of ev.kills) {
       if (ps[k.victim]) continue;
       const ks = k.killers.map((i) => ps[i]);
-      ps[k.victim] = take(wpick(ph.left, (q) => vulnerability(q, ks, ctx)));
+      ps[k.victim] = pick((q) => puedeMorir(q, muertos) ? vulnerability(q, ks, ctx) : 0);
+      if (!ps[k.victim]) return null;
+      muertos.push(ps[k.victim]);
     }
-    for (const i of ev.acc) if (!ps[i]) ps[i] = take(wpick(ph.left, (q) => risk(q, ['accidente', ...ctx])));
-    for (let i = 0; i < ev.n; i++) if (!ps[i]) ps[i] = take(pickOne(ph.left));
+    for (const i of ev.acc) {
+      if (ps[i]) continue;
+      ps[i] = pick((q) => puedeMorir(q, muertos) ? risk(q, ['accidente', ...ctx]) : 0);
+      if (!ps[i]) return null;
+      muertos.push(ps[i]);
+    }
+    for (let i = 0; i < ev.n; i++) if (!ps[i]) { ps[i] = pick(() => 1); if (!ps[i]) return null; }
+    // Comprobación final: todas las muertes del evento caben y nadie mata a un compañero
+    const dd = [];
+    for (const d of ev.deaths) { if (!puedeMorir(ps[d], dd)) return null; dd.push(ps[d]); }
+    for (const k of ev.kills) if (k.killers.some((i) => mismo(ps[i], ps[k.victim]))) return null;
+    G.used.add(ev.raw);
+    ps.forEach(take);
     // ¿Se salva? Solo en eventos con una víctima
     if (ev.deaths.length === 1) {
       const v = ps[ev.deaths[0]];
@@ -635,7 +883,7 @@ const HG = (() => {
       kind = 'sangre'; pool = POOL.sangre;
       title = 'Día 1 · El baño de sangre';
       sub = 'Suena el gong. Los tributos bajan de sus plataformas y corren hacia la Cornucopia.';
-    } else if (G.phase === 0 && G.day === G.feastDay && alive().length > G.target + 1) {
+    } else if (G.phase === 0 && G.day === G.feastDay && (G.teams ? equiposVivos().length > G.target + 1 : alive().length > G.target + 1)) {
       kind = 'banquete'; pool = POOL.banquete;
       title = `Día ${G.day} · El banquete`;
       sub = 'Los Vigilantes anuncian un banquete en la Cornucopia con algo que cada tributo necesita.';
@@ -653,19 +901,42 @@ const HG = (() => {
     }
     G.ph = { kind, pool, title, sub, left: shuffle(alive()), pFatal: fatalChance(kind), recs: [], done: false };
     G.queue = passive(kind);
+    // Si todos los equipos que quedan tienen pacto entre sí, el pacto se rompe: solo puede ganar uno
+    if (G.teams && G.pactos.size) {
+      const vivos = equiposVivos();
+      const todos = vivos.every((a) => vivos.every((b) => a === b || pactados(a, b)));
+      if (todos && vivos.length <= G.target + 1) {
+        const rec = record(`💔 Solo quedan ${listJoin(vivos.map((t) => 'el ' + nomEq(t)))}. El pacto se acaba: ahora cada equipo va a por la victoria.`, [], (T) => {
+          for (const a of vivos) for (const b of vivos) if (a.id < b.id) romperPacto(a, b, T, null);
+        });
+        rec.kind = 'auto';
+        G.queue.unshift(rec);
+      }
+    }
   }
   function pull() {
     if (G.ph.done) return null;
     vigilar();
     const rec = G.queue.length ? G.queue.shift() : stepEvent();
     if (!rec) { G.ph.done = true; if (G.phase === 2) G.dry = G.days[G.day - 1].fallen.length ? 0 : G.dry + 1; return null; }
+    rec.day = G.day; rec.fase = G.ph.title;
     G.days[G.day - 1].events.push(rec);
     G.ph.recs.push(rec);
     return rec;
   }
-  const dayOver = () => G.phase === 2 || alive().length <= G.target;
-  const gameOver = () => alive().length <= G.target || (G.dayLimit && G.day >= G.dayLimit) || G.day >= 60;
+  const dayOver = () => G.phase === 2 || terminado();
+  const gameOver = () => terminado() || (G.dayLimit && G.day >= G.dayLimit) || G.day >= 60;
+  const killsEq = (t) => t.miembros.reduce((a, p) => a + p.kills, 0);
   function decideWinners() {
+    if (G.teams) {
+      let ts = equiposVivos();
+      if (G.dayLimit && ts.length > G.target) {
+        const best = Math.max(...ts.map(killsEq));
+        ts = [pickOne(ts.filter((t) => killsEq(t) === best))];
+      }
+      G.winTeams = ts;
+      return ts.flatMap(vivosEq);
+    }
     let winners = alive();
     if (G.dayLimit && winners.length > G.target) {
       const best = Math.max(...winners.map((p) => p.kills));
@@ -673,32 +944,36 @@ const HG = (() => {
     }
     return winners;
   }
-  function newGame(list, cond) {
+  function newGame(list, cond, equipos) {
     let target = 1, dayLimit = 0;
     if (cond === 'last2') target = 2;
     else if (cond === 'last3') target = 3;
     else if (/^d\d+$/.test(cond)) dayLimit = +cond.slice(1);
-    if (target >= list.length) target = 1;
+    if (target >= (equipos ? equipos.length : list.length)) target = 1;
     G = {
-      players: [], target, dayLimit, cond,
+      players: [], target, dayLimit, cond, teams: null, pactos: new Set(), rivales: new Set(), winTeams: null,
       day: 0, phase: -1, step: 'intro', ph: null, queue: [], revealing: false,
       days: [], used: new Set(), dry: 0,
       feastDay: list.length >= 6 ? 3 + rnd(2) : 0,
       arenaLeft: shuffle(POOL.arena), weapon: pickOne(ARMAS), winners: null,
     };
     G.players = list.map(makePlayer);
+    if (equipos) {
+      G.teams = equipos.map((ms, i) => ({ id: i, ...colorEq(i), miembros: ms.map((m) => G.players[list.indexOf(m)]) }));
+      for (const t of G.teams) for (const p of t.miembros) p.team = t;
+    }
   }
   // Partida completa sin pantalla (para pruebas): HG.simulate(lista, 'last1')
-  function simulate(list, cond) {
+  function simulate(list, cond, equipos) {
     if (!SIM) return null;
     const prev = G;
-    newGame(list, cond);
+    newGame(list, cond, equipos || null);
     for (;;) {
       planPhase();
       while (pull());
       if (dayOver() && gameOver()) break;
     }
-    const out = { G, winners: decideWinners() };
+    const out = { G, winners: decideWinners(), winTeams: G.winTeams };
     G = prev;
     return out;
   }
@@ -707,17 +982,96 @@ const HG = (() => {
   //  Pantalla
   // =====================================================================
   const CONDS = ['last1', 'last2', 'last3', 'd3', 'd5', 'd7'];
-  function start(list, cond) {
+  // equipos: null (cada uno por su cuenta) o { n: número de equipos, elegir: si los arma el jugador }
+  function start(list, cond, equipos) {
     // Solo PNDJs reales del servidor, sin repetir, y una condición válida
     if (!Array.isArray(list) || list.length < 2 || new Set(list).size !== list.length || !list.every(esMiembro) || !CONDS.includes(cond)) {
       reportar('partida con tributos falsos');
       return;
     }
+    const n = equipos && Number.isInteger(equipos.n) && equipos.n >= 2 && equipos.n <= list.length ? equipos.n : 0;
+    if (!n) return begin(list, cond, null);
+    if (equipos.elegir) return armar(list.slice(), cond, n);
+    const asig = repartirIdx(list.length, n);
+    begin(list, cond, [...Array(n)].map((_, t) => list.filter((_, i) => asig[i] === t)));
+  }
+  function begin(list, cond, equipos) {
     stop();
-    newGame(list, cond);
+    newGame(list, cond, equipos);
     renderIntro();
     show('hg');
     scrollToBox('hg');
+  }
+
+  // ---------- Elegir los equipos a mano ----------
+  let armado = null; // { list, cond, n, asig: equipo de cada PNDJ, sel: PNDJ seleccionado }
+  function repartirIdx(len, n) {
+    const a = new Array(len);
+    shuffle([...Array(len).keys()]).forEach((k, i) => { a[k] = i % n; });
+    return a;
+  }
+  function armar(list, cond, n) {
+    armado = { list, cond, n, asig: repartirIdx(list.length, n), sel: -1 };
+    renderArmado();
+    show('hgTeams');
+    scrollToBox('hgTeams');
+  }
+  function renderArmado() {
+    const A = armado, box = $('hgTeamList');
+    box.textContent = '';
+    let vacios = 0;
+    for (let t = 0; t < A.n; t++) {
+      const c = colorEq(t);
+      const ids = A.list.map((_, i) => i).filter((i) => A.asig[i] === t);
+      if (!ids.length) vacios++;
+      const card = document.createElement('div'); card.className = 'hg-tm' + (A.sel >= 0 && A.asig[A.sel] !== t ? ' dest' : '');
+      card.style.borderColor = c.color;
+      card.onclick = (e) => { if (e.target === card || e.target.classList.contains('hg-tm-l') || e.target.classList.contains('hg-tm-e')) mover(t); };
+      const head = document.createElement('button'); head.type = 'button'; head.className = 'hg-tm-h'; head.style.background = c.color;
+      head.textContent = `${c.em} ${c.nombre} · ${ids.length}`;
+      head.onclick = () => mover(t);
+      const ul = document.createElement('div'); ul.className = 'hg-tm-l';
+      for (const i of ids) {
+        const b = document.createElement('button'); b.type = 'button'; b.className = 'hg-tm-p' + (A.sel === i ? ' on' : '');
+        const nm = document.createElement('span'); nm.textContent = A.list[i].name;
+        b.append(photo(A.list[i]), nm);
+        b.onclick = () => tocar(i);
+        ul.append(b);
+      }
+      if (!ids.length) { const e = document.createElement('p'); e.className = 'hg-tm-e'; e.textContent = 'Vacío'; ul.append(e); }
+      card.append(head, ul);
+      box.append(card);
+    }
+    $('hgTeamsGo').disabled = vacios > 0;
+    $('hgTeamsMsg').textContent = vacios ? `Hay ${vacios === 1 ? 'un equipo vacío' : `${vacios} equipos vacíos`}: mueve a alguien antes de empezar.`
+      : A.sel >= 0 ? `Toca el equipo al que quieres mover a ${A.list[A.sel].name}, o a otro PNDJ para intercambiarlos.`
+      : 'Toca a un PNDJ y luego el equipo al que quieres moverlo (o a otro PNDJ para intercambiarlos).';
+  }
+  function tocar(i) {
+    const A = armado;
+    if (A.sel === i) A.sel = -1;
+    else if (A.sel >= 0 && A.asig[A.sel] !== A.asig[i]) { [A.asig[A.sel], A.asig[i]] = [A.asig[i], A.asig[A.sel]]; A.sel = -1; }
+    else A.sel = i;
+    renderArmado();
+  }
+  function mover(t) {
+    const A = armado;
+    if (!A || A.sel < 0) return;
+    A.asig[A.sel] = t; A.sel = -1;
+    renderArmado();
+  }
+  function mezclar() {
+    if (!armado) return;
+    armado.asig = repartirIdx(armado.list.length, armado.n); armado.sel = -1;
+    renderArmado();
+  }
+  function empezarArmado() {
+    const A = armado;
+    if (!A) return;
+    const eq = [...Array(A.n)].map((_, t) => A.list.filter((_, i) => A.asig[i] === t));
+    if (eq.some((e) => !e.length)) return renderArmado();
+    armado = null;
+    begin(A.list, A.cond, eq);
   }
   function stop() {
     clearTimeout(timer);
@@ -779,6 +1133,7 @@ const HG = (() => {
     const f = photo(p.m);
     f.classList.add('hg-face');
     if (dead) f.classList.add('dead');
+    if (p.team && !dead) f.style.borderColor = p.team.color;
     f.dataset.pid = p.i;
     return f;
   }
@@ -797,7 +1152,7 @@ const HG = (() => {
     c.textContent = t;
     return c;
   }
-  function renderRec(rec, live) {
+  function cardRec(rec, live, yo) {
     const card = document.createElement('div');
     card.className = 'hg-ev' + (rec.dead.length ? ' fatal' : '') + (rec.kind !== 'ev' ? ' ' + rec.kind : '');
     if (!live) card.style.animation = 'none';
@@ -824,12 +1179,18 @@ const HG = (() => {
       const el = document.createElement('p'); el.className = 'hg-note'; el.textContent = n; body.append(el);
     }
     for (const { p, c } of rec.fx) {
+      if (yo && p !== yo) continue;
       const row = document.createElement('div'); row.className = 'hg-fx';
       const f = face(p, false); f.classList.add('xs');
       row.append(f, ...c.map(chipEl));
       body.append(row);
     }
+    if (yo) for (const f of faces.children) if (+f.dataset.pid === yo.i) f.classList.add('me');
     card.append(faces, body);
+    return card;
+  }
+  function renderRec(rec, live) {
+    const card = cardRec(rec, live);
     $('hgEvents').append(card);
     renderGrid();
     if (live) {
@@ -846,14 +1207,16 @@ const HG = (() => {
   function badges(p) {
     const s = document.createElement('span'); s.className = 'hg-badges';
     const parts = p.tramposo ? ['🚨'] : [];
+    if (p.team) parts.push(p.team.em);
     for (const [id, l] of Object.entries(p.est)) parts.push(ESTADOS[id].em + (l > 1 ? (l >= ESTADOS[id].max ? '🔥' : '²') : ''));
     for (const [id, c] of Object.entries(p.items)) if (c) parts.push(OBJETOS[id].em + (c > 1 ? '×' + c : ''));
-    if (p.allies.size) parts.push('🤝');
+    if (p.allies.size) parts.push(G.teams ? '🤝' + socios(p.team).map((t) => t.em).join('') : '🤝');
     s.textContent = parts.join(' ');
     return s;
   }
   function statusCard(p) {
     const d = document.createElement('div'); d.className = 'hg-st'; d.dataset.pid = p.i; d.tabIndex = 0;
+    if (p.team) d.style.borderLeft = `4px solid ${p.team.color}`;
     const info = document.createElement('div'); info.className = 'hg-st-i';
     const nm = document.createElement('b'); nm.textContent = p.m.name;
     const bars = document.createElement('span'); bars.className = 'hg-st-bars';
@@ -883,7 +1246,7 @@ const HG = (() => {
     const g = $('hgGrid'); g.textContent = '';
     const sorted = G.players.slice().sort((a, b) => b.alive - a.alive);
     for (const p of sorted) g.append(face(p, !p.alive));
-    $('hgCount').textContent = `Quedan ${alive().length} de ${G.players.length}`;
+    $('hgCount').textContent = `Quedan ${alive().length} de ${G.players.length}` + (G.teams ? ` · ${equiposVivos().length} equipo${equiposVivos().length === 1 ? '' : 's'}` : '');
   }
   function setScreen(title, sub, btn) {
     hideTip();
@@ -897,12 +1260,25 @@ const HG = (() => {
   }
   function renderIntro() {
     G.step = 'intro';
-    setScreen('Los tributos', `${G.players.length} PNDJs entran en la arena. ${condText()} ¡Que la suerte esté siempre de vuestra parte!`,
+    setScreen(G.teams ? 'Los equipos' : 'Los tributos',
+      `${G.players.length} PNDJs entran en la arena${G.teams ? ` en ${G.teams.length} equipos` : ''}. ${condText()} ¡Que la suerte esté siempre de vuestra parte!`,
       '¡Que empiecen los Juegos! »');
     const hint = document.createElement('p'); hint.className = 'hg-hint';
-    hint.textContent = 'Cada tributo lleva sus 2 rasgos buenos y 2 malos con una intensidad al azar (×0,5 a ×2). Pasa el ratón por encima (o tócalo) para ver su ficha.';
+    hint.textContent = 'Cada tributo lleva sus 2 rasgos buenos y 2 malos con una intensidad al azar (×0,5 a ×2). Pasa el ratón por encima (o tócalo) para ver su ficha.' +
+      (G.teams ? ' Los compañeros de equipo no se atacan entre sí, y los equipos pueden pactar… o traicionarse.' : '');
+    if (G.teams) {
+      $('hgEvents').append(hint);
+      for (const t of G.teams) {
+        const h = h4(`${nomEq(t)}`); h.className = 'hg-team-h'; h.style.color = t.color;
+        $('hgEvents').append(h, introBox(t.miembros));
+      }
+      return;
+    }
+    $('hgEvents').append(hint, introBox(G.players));
+  }
+  function introBox(list) {
     const box = document.createElement('div'); box.className = 'hg-intro';
-    for (const p of G.players) {
+    for (const p of list) {
       const d = document.createElement('div'); d.className = 'mini'; d.dataset.pid = p.i; d.tabIndex = 0;
       const s = document.createElement('span'); s.textContent = p.m.name;
       const t = document.createElement('span'); t.className = 'hg-traits';
@@ -911,10 +1287,16 @@ const HG = (() => {
         const e = document.createElement('i'); e.className = RASGOS[r.id].tipo; e.textContent = RASGOS[r.id].em; t.append(e);
       }
       d.append(photo(p.m), s, t); box.append(d);
+      if (p.team) d.style.boxShadow = `0 0 0 2px ${p.team.color}`;
     }
-    $('hgEvents').append(hint, box);
+    return box;
   }
   function condText() {
+    if (G.teams) {
+      if (G.dayLimit) return `Al final del día ${G.dayLimit} gana el equipo con más eliminaciones.`;
+      if (G.target > 1) return `Ganan los ${G.target} últimos equipos en pie.`;
+      return 'Solo puede quedar un equipo.';
+    }
     if (G.dayLimit) return `Al final del día ${G.dayLimit} gana quien tenga más eliminaciones.`;
     if (G.target > 1) return `Ganan los ${G.target} últimos en pie.`;
     return 'Solo puede quedar uno.';
@@ -1003,7 +1385,14 @@ const HG = (() => {
     }
     for (const [id, c] of Object.entries(p.items)) if (c) tags.append(chipEl([`${OBJETOS[id].em} ${OBJETOS[id].nombre}${c > 1 ? ' ×' + c : ''}`, true, 'item']));
     if (tags.childNodes.length) w.append(tags);
-    if (p.allies.size) {
+    if (p.team) {
+      const a = document.createElement('p'); a.className = 'tt-note tt-team'; a.style.color = p.team.color;
+      const mates = p.team.miembros.filter((q) => q !== p);
+      a.textContent = `${nomEq(p.team)}` + (mates.length ? ` · con ${mates.map((q) => q.m.name + (q.alive ? '' : ' ✖')).join(', ')}` : '');
+      w.append(a);
+      const ss = G.step === 'end' ? [] : socios(p.team);
+      if (ss.length) { const b = document.createElement('p'); b.className = 'tt-note'; b.textContent = `🤝 Pacto con: ${ss.map(nomEq).join(', ')}`; w.append(b); }
+    } else if (p.allies.size) {
       const a = document.createElement('p'); a.className = 'tt-note';
       a.textContent = `🤝 Aliados: ${[...p.allies].map((q) => q.m.name).join(', ')}`;
       w.append(a);
@@ -1034,6 +1423,11 @@ const HG = (() => {
   });
   document.addEventListener('click', (e) => {
     const [el, p] = pidOf(e.target);
+    if (p && G && G.step === 'end' && el.closest('#hgEnd')) {
+      verTributo(p);
+      $('hgReview').scrollIntoView({ block: 'start', behavior: REDUCE ? 'auto' : 'smooth' });
+      return;
+    }
     if (p && e.pointerType !== 'mouse') { if (tipFor === p) hideTip(); else showTip(p, 0, 0, el); }
     else if (!p && tipFor) hideTip();
   });
@@ -1047,7 +1441,12 @@ const HG = (() => {
     G.step = 'end';
     const winners = G.winners = decideWinners();
     const names = winners.map((p) => p.m.name);
-    $('hgEndTitle').textContent = winners.length > 1
+    if (G.winTeams) {
+      const ts = G.winTeams;
+      $('hgEndTitle').textContent = ts.length > 1
+        ? `¡${listJoin(ts.map((t) => 'el ' + nomEq(t)))} ganan los Juegos del Hambre!`
+        : `¡El ${nomEq(ts[0])} gana los Juegos del Hambre!`;
+    } else $('hgEndTitle').textContent = winners.length > 1
       ? `¡${names.slice(0, -1).join(', ')} y ${names[names.length - 1]} ganan los Juegos del Hambre!`
       : `¡${names[0]} gana los Juegos del Hambre!`;
     const box = $('hgWinners'); box.textContent = '';
@@ -1056,6 +1455,7 @@ const HG = (() => {
       const w = document.createElement('div'); w.className = 'hg-win';
       w.innerHTML = '<div class="aura"></div><div class="rays"></div><span class="crown" aria-hidden="true">👑</span>';
       const pol = document.createElement('span'); pol.className = 'polaroid'; pol.dataset.pid = p.i; pol.tabIndex = 0;
+      if (p.team) pol.style.boxShadow = `0 0 0 3px ${p.team.color}, 0 0 30px var(--gold)`;
       const cap = document.createElement('span'); cap.className = 'cap'; cap.textContent = p.m.name;
       pol.append(photo(p.m), cap);
       const wp = document.createElement('span'); wp.className = 'weapon'; wp.textContent = G.weapon[0]; wp.title = G.weapon[1];
@@ -1063,7 +1463,9 @@ const HG = (() => {
       box.append(w);
     }
     const days = G.day;
-    $('hgStats').textContent = (GUARDIA.trampa ? '🚨 PARTIDA CON TRAMPA: no cuenta · ' : '') + `${days} día${days > 1 ? 's' : ''} en la arena · arma de la victoria: ${G.weapon[0]} ${G.weapon[1]} · ` +
+    $('hgStats').textContent = (GUARDIA.trampa ? '🚨 PARTIDA CON TRAMPA: no cuenta · ' : '') + `${days} día${days > 1 ? 's' : ''} en la arena · ` +
+      (G.winTeams ? G.winTeams.map((t) => `${t.em} ${killsEq(t)} eliminaci${killsEq(t) === 1 ? 'ón' : 'ones'} del equipo · `).join('') : '') +
+      `arma de la victoria: ${G.weapon[0]} ${G.weapon[1]} · ` +
       `rasgos: ${winners.flatMap((p) => p.tramposo ? ['🚨😈'] : p.rasgos.map((t) => RASGOS[t.id].em)).join(' ')}`;
     const ranking = G.players.filter((p) => p.kills).sort((a, b) => b.kills - a.kills).slice(0, 5);
     const ol = $('hgKills'); ol.textContent = '';
@@ -1076,8 +1478,84 @@ const HG = (() => {
     $('hgKillBox').classList.toggle('hidden', !ranking.length);
     $('hgVideoMsg').textContent = '';
     $('hgVideoBar').classList.add('hidden');
+    renderReview();
     show('hgEnd');
     scrollToBox('hgEnd');
+  }
+
+  // ---------- Repaso de la partida: días y la historia de cada tributo ----------
+  let rvSel = null; // número de día (1…) o tributo
+  function renderReview() {
+    rvSel = null;
+    const days = $('hgDays'); days.textContent = '';
+    G.days.forEach((d, i) => {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'hg-day'; b.dataset.d = i + 1;
+      b.textContent = `Día ${i + 1}` + (d.fallen.length ? ` · ${d.fallen.length}✖` : '');
+      b.title = d.special || '';
+      b.onclick = () => verDia(i + 1);
+      days.append(b);
+    });
+    const who = $('hgWho'); who.textContent = '';
+    const o0 = document.createElement('option'); o0.value = ''; o0.textContent = '👤 Historia de un tributo…'; who.append(o0);
+    const orden = G.players.slice().sort((a, b) => (b.alive - a.alive) || (b.diedDay - a.diedDay) || a.m.name.localeCompare(b.m.name, 'es'));
+    for (const p of orden) {
+      const o = document.createElement('option'); o.value = p.i;
+      o.textContent = `${p.team ? p.team.em + ' ' : ''}${p.m.name}${p.alive ? (G.winners.includes(p) ? ' 👑' : '') : ` (cayó el día ${p.diedDay})`}`;
+      who.append(o);
+    }
+    who.value = '';
+    const rv = $('hgRv'); rv.textContent = '';
+    const h = document.createElement('p'); h.className = 'hg-hint';
+    h.textContent = 'Elige un día para volver a verlo, o un tributo (también tocando su foto) para ver todo lo que le pasó.';
+    rv.append(h);
+    marcarRv();
+  }
+  function marcarRv() {
+    for (const b of document.querySelectorAll('#hgDays .hg-day')) b.classList.toggle('on', +b.dataset.d === rvSel);
+    $('hgWho').value = rvSel && typeof rvSel === 'object' ? String(rvSel.i) : '';
+  }
+  function grupos(recs) {
+    const out = [];
+    for (const r of recs) {
+      const key = `${r.day}|${r.fase}`;
+      if (!out.length || out[out.length - 1].key !== key) out.push({ key, fase: r.fase, recs: [] });
+      out[out.length - 1].recs.push(r);
+    }
+    return out;
+  }
+  function verDia(n) {
+    if (!G || !G.days[n - 1]) return;
+    rvSel = n; marcarRv(); hideTip();
+    const d = G.days[n - 1], rv = $('hgRv'); rv.textContent = '';
+    for (const g of grupos(d.events)) {
+      rv.append(h4(g.fase));
+      for (const r of g.recs) rv.append(cardRec(r, false));
+    }
+    if (!d.events.length) { const p = document.createElement('p'); p.className = 'hg-none'; p.textContent = 'No pasó nada destacable.'; rv.append(p); }
+    rv.append(h4(d.fallen.length ? `Cañonazos del día ${n}` : `Día ${n}: ningún cañonazo`));
+    if (d.fallen.length) { const f = document.createElement('div'); f.className = 'hg-fallen'; d.fallen.forEach((p) => f.append(fallenMini(p))); rv.append(f); }
+    const nav = document.createElement('div'); nav.className = 'hg-rv-nav';
+    if (n > 1) { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn grey'; b.textContent = `« Día ${n - 1}`; b.onclick = () => { verDia(n - 1); $('hgReview').scrollIntoView({ block: 'start', behavior: REDUCE ? 'auto' : 'smooth' }); }; nav.append(b); }
+    if (n < G.days.length) { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.textContent = `Día ${n + 1} »`; b.onclick = () => { verDia(n + 1); $('hgReview').scrollIntoView({ block: 'start', behavior: REDUCE ? 'auto' : 'smooth' }); }; nav.append(b); }
+    rv.append(nav);
+  }
+  function verTributo(p) {
+    if (!G || !p) return;
+    rvSel = p; marcarRv(); hideTip();
+    const rv = $('hgRv'); rv.textContent = '';
+    const head = document.createElement('div'); head.className = 'hg-rv-head';
+    head.append(tipContent(p));
+    rv.append(head);
+    const suyos = G.days.flatMap((d) => d.events).filter((r) => r.ps.includes(p) || r.dead.includes(p) || r.fx.some((x) => x.p === p));
+    if (!suyos.length) { const n = document.createElement('p'); n.className = 'hg-none'; n.textContent = 'No le pasó nada destacable.'; rv.append(n); }
+    for (const g of grupos(suyos)) {
+      rv.append(h4(g.fase));
+      for (const r of g.recs) rv.append(cardRec(r, false, p));
+    }
+    const fin = document.createElement('p'); fin.className = 'hg-rv-end';
+    fin.textContent = p.alive ? (G.winners.includes(p) ? '👑 Sobrevivió y ganó los Juegos.' : '🏁 Sobrevivió hasta el final.')
+      : `✖ Cayó el día ${p.diedDay} · ${cause(p)}.`;
+    rv.append(fin);
   }
 
   // =====================================================================
@@ -1568,9 +2046,9 @@ const HG = (() => {
         G.players.forEach((p, i) => {
           const s = back((t - .6 - i * (1.6 / G.players.length)) / .35);
           if (s <= 0) return;
-          avatar(ctx, imgs.get(p.m.id), pts[i].x, pts[i].y, pts[i].r * s, { ring: 4 * U });
+          avatar(ctx, imgs.get(p.m.id), pts[i].x, pts[i].y, pts[i].r * s, p.team ? { ring: 6 * U, ringColor: p.team.color } : { ring: 4 * U });
         });
-        text(ctx, `${G.players.length} tributos · ${condText().replace('.', '')}`, W / 2, 1040 * U, 28 * U, '#f1e2ff', { alpha: ease((t - 2.2) / .5), max: W * .9 });
+        text(ctx, `${G.players.length} tributos${G.teams ? ` · ${G.teams.length} equipos` : ''} · ${condText().replace('.', '')}`, W / 2, 1040 * U, 28 * U, '#f1e2ff', { alpha: ease((t - 2.2) / .5), max: W * .9 });
       },
     });
     // 2. Un resumen por día
@@ -1687,7 +2165,9 @@ const HG = (() => {
         // destello blanco al aparecer
         if (t < .5) { ctx.save(); ctx.globalAlpha = 1 - t / .5; ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, W); ctx.restore(); }
         const tk = back((t - 1.2) / .6);
-        text(ctx, n > 1 ? '¡GANADORES!' : '¡GANADOR!', W / 2, 860 * U, 104 * U * tk, GOLD, { glow: 'rgba(255,210,63,.8)' });
+        const titulo = G.winTeams ? (G.winTeams.length > 1 ? '¡GANAN LOS EQUIPOS!' : `¡GANA EL ${G.winTeams[0].nombre.toUpperCase()}!`)
+          : n > 1 ? '¡GANADORES!' : '¡GANADOR!';
+        text(ctx, titulo, W / 2, 860 * U, (G.winTeams ? 84 : 104) * U * tk, GOLD, { glow: 'rgba(255,210,63,.8)', max: W * .94 });
         text(ctx, winners.map((p) => p.m.name).join(' · '), W / 2, 952 * U, 58 * U, '#fff', { alpha: ease((t - 1.6) / .5), max: W * .9 });
         const kills = winners.reduce((a, p) => a + p.kills, 0);
         text(ctx, `${kills} eliminaci${kills === 1 ? 'ón' : 'ones'} · ${G.day} día${G.day > 1 ? 's' : ''} · arma: ${G.weapon[1]}`,
@@ -1821,8 +2301,9 @@ const HG = (() => {
 
   function share() {
     const link = location.origin + location.pathname;
-    const names = G.winners.map((p) => p.m.name).join(' y ');
-    const text = `${names} ganó los Juegos del Hambre de los PNDJs con ${G.weapon[0]} ${G.weapon[1]}` +
+    const names = listJoin(G.winners.map((p) => p.m.name));
+    const quien = G.winTeams ? `${listJoin(G.winTeams.map((t) => 'El ' + nomEq(t)))} (${names})` : names;
+    const text = `${quien} ganó los Juegos del Hambre de los PNDJs con ${G.weapon[0]} ${G.weapon[1]}` +
       `${GUARDIA.trampa ? ' (🚨 partida con trampa, no cuenta)' : ''}. Haz los tuyos en ${link}`;
     navigator.clipboard.writeText(text).then(() => toast('¡Resultado copiado!'), () => toast('No se pudo copiar'));
   }
@@ -1837,7 +2318,8 @@ const HG = (() => {
     return { canvas: cv, total: scenes.reduce((a, s) => a + s.dur, 0) };
   }
 
-  return Object.freeze({ start, next, stop, setSpeed, exportVideo, share, simulate, preview,
+  return Object.freeze({ start, next, stop, setSpeed, exportVideo, share, simulate, preview, mezclar, empezarArmado,
+           historia: (i) => { if (G && G.step === 'end') { const p = G.players[+i]; if (p) verTributo(p); else renderReview(); } },
            get speed() { return speed; }, get active() { return !!G && G.step !== 'end'; } });
 })();
 Object.defineProperty(globalThis, 'HG', { value: HG, enumerable: true });
@@ -1848,6 +2330,10 @@ $('hgShare').onclick = HG.share;
 $('hgQuit').onclick = () => { HG.stop(); renderStart(); scrollToBox('start'); };
 $('hgAgain').onclick = () => { HG.stop(); renderStart(); scrollToBox('start'); };
 for (const b of document.querySelectorAll('#hgSpeed button')) b.onclick = () => HG.setSpeed(+b.dataset.v);
+$('hgWho').onchange = () => HG.historia($('hgWho').value === '' ? -1 : $('hgWho').value);
+$('hgTeamsShuffle').onclick = HG.mezclar;
+$('hgTeamsGo').onclick = HG.empezarArmado;
+$('hgTeamsBack').onclick = () => { renderStart(); scrollToBox('start'); };
 HG.setSpeed(HG.speed);
 document.addEventListener('keydown', (e) => {
   if ($('hg').classList.contains('hidden')) return;

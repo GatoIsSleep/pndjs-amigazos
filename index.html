@@ -2,7 +2,7 @@
 <html lang="es" translate="no">
 <head>
 <meta charset="utf-8">
-<script src="guardia.js?v=2026120601"></script>
+<script src="guardia.js?v=2026120603"></script>
 <meta name="google" content="notranslate">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>¿A qué PNDJ prefieres?</title>
@@ -223,6 +223,34 @@
   select { font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; background: #fff; color: var(--ink); }
 
   /* ---------- Juegos del Hambre ---------- */
+  .team-opts { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+  .hg-teams { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; margin: 8px 0 4px; }
+  .hg-tm { border: 2px solid var(--line); border-radius: 8px; background: #fbf8ff; overflow: hidden; cursor: default; }
+  .hg-tm.dest { cursor: pointer; box-shadow: 0 0 0 3px rgba(255, 210, 63, .6); }
+  .hg-tm-h { display: block; width: 100%; border: 0; padding: 6px 8px; color: #fff; font: bold 13px "Trebuchet MS", sans-serif;
+             text-shadow: 0 1px 2px rgba(0, 0, 0, .5); cursor: pointer; text-align: left; }
+  .hg-tm-l { display: grid; gap: 4px; padding: 6px; min-height: 40px; }
+  .hg-tm-p { display: flex; align-items: center; gap: 6px; padding: 3px 6px 3px 3px; border: 1px solid #e3d6f2; border-radius: 6px;
+             background: #fff; font: 12px Verdana, sans-serif; color: var(--ink); cursor: pointer; text-align: left; min-width: 0; }
+  .hg-tm-p span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hg-tm-p .photo { width: 28px; flex-shrink: 0; }
+  .hg-tm-p:hover { border-color: var(--p3); }
+  .hg-tm-p.on { border-color: #e8b511; background: #fff7d6; box-shadow: 0 0 0 2px #ffd23f; }
+  .hg-tm-e { margin: 6px; color: var(--muted); font-size: 12px; text-align: center; }
+  .hg-team-h { margin: 12px 0 6px !important; font-size: 15px !important; }
+  .hg-ev.traicion { border-left-color: #e8590c; background: #fff4ec; }
+  .hg-face.me { outline: 3px solid #ffd23f; outline-offset: 1px; }
+  .hg-review { text-align: left; }
+  .hg-rv-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+  .hg-days { display: flex; flex-wrap: wrap; gap: 4px; }
+  .hg-day { padding: 4px 9px; border: 1px solid var(--line); border-radius: 14px; background: #fbf8ff; color: var(--p4);
+            font: bold 12px Verdana, sans-serif; cursor: pointer; }
+  .hg-day:hover { border-color: var(--p3); }
+  .hg-day.on { background: var(--p3); border-color: var(--p3); color: #fff; }
+  .hg-rv-head { padding: 10px 12px; border: 1px solid #e3d6f2; border-radius: 8px; background: #fff; max-width: 420px; margin: 0 auto 4px; }
+  .hg-rv-end { text-align: center; font-weight: bold; color: var(--p4); margin: 8px 0 0; }
+  .hg-rv-nav { display: flex; justify-content: center; gap: 10px; margin-top: 10px; }
+  .hg-rv h4 { margin: 10px 0 4px; color: var(--p4); font: bold 14px "Trebuchet MS", sans-serif; text-align: center; }
   .hg-sub { font-style: italic; color: var(--p4); text-align: center; }
   .hg-events { display: grid; gap: 8px; margin-bottom: 4px; }
   .hg-ev { display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: #fff; border: 1px solid #e3d6f2;
@@ -419,6 +447,22 @@
               <option value="d7">Al final del día 7, quien más elimine</option>
             </select>
           </fieldset>
+          <fieldset id="teamBox" class="hidden">
+            <legend>Equipos</legend>
+            <div class="team-opts">
+              <select id="teams" aria-label="Equipos">
+                <option value="">Cada uno por su cuenta</option>
+                <option value="s2">Parejas (equipos de 2)</option>
+                <option value="s4">Equipos de 4</option>
+                <option value="n2">2 equipos</option>
+                <option value="n4">4 equipos</option>
+              </select>
+              <span class="radios hidden" id="teamHow">
+                <label><input type="radio" name="teamHow" value="azar" checked> 🎲 Al azar</label>
+                <label><input type="radio" name="teamHow" value="elegir"> ✋ Los elijo yo</label>
+              </span>
+            </div>
+          </fieldset>
           <div class="center"><button class="btn big" id="go">¡A jugar! »</button></div>
         </div>
       </section>
@@ -489,6 +533,19 @@
         </div>
       </section>
 
+      <section class="box hidden" id="hgTeams">
+        <h2>Elige los equipos</h2>
+        <div class="in">
+          <p class="vmsg" id="hgTeamsMsg" role="status"></p>
+          <div class="hg-teams" id="hgTeamList"></div>
+          <div class="actions">
+            <button class="btn grey" id="hgTeamsBack">Volver</button>
+            <button class="btn" id="hgTeamsShuffle">🎲 Mezclar</button>
+            <button class="btn big" id="hgTeamsGo">¡Que empiecen los Juegos! »</button>
+          </div>
+        </div>
+      </section>
+
       <section class="box hidden" id="hgEnd">
         <h2>¡Fin de los Juegos del Hambre!</h2>
         <div class="in center winner">
@@ -498,6 +555,14 @@
           <fieldset id="hgKillBox">
             <legend>Más eliminaciones</legend>
             <ol class="kills" id="hgKills"></ol>
+          </fieldset>
+          <fieldset class="hg-review" id="hgReview">
+            <legend>📜 Repasar la partida</legend>
+            <div class="hg-rv-bar">
+              <div class="hg-days" id="hgDays"></div>
+              <select id="hgWho" aria-label="Ver la historia de un tributo"></select>
+            </div>
+            <div class="hg-events hg-rv" id="hgRv"></div>
           </fieldset>
           <div class="actions">
             <button class="btn" id="hgVideo">🎬 Exportar vídeo MP4</button>
@@ -572,7 +637,7 @@ function photo(m) {
   return wrap;
 }
 function show(id) {
-  for (const s of ['start', 'game', 'end', 'hg', 'hgEnd', 'msg']) $(s).classList.toggle('hidden', s !== id);
+  for (const s of ['start', 'game', 'end', 'hg', 'hgTeams', 'hgEnd', 'msg']) $(s).classList.toggle('hidden', s !== id);
   if (id !== 'game') hideIdle();
 }
 
@@ -660,6 +725,7 @@ function setMode(m) {
   mode = m;
   try { localStorage.setItem('pndj-modo', m); } catch { /* sin almacenamiento */ }
   $('condBox').classList.toggle('hidden', m !== 'hambre');
+  $('teamBox').classList.toggle('hidden', m !== 'hambre');
   $('go').textContent = m === 'hambre' ? '¡Que empiecen los Juegos! »' : '¡A jugar! »';
 }
 for (const r of document.querySelectorAll('input[name="mode"]')) {
@@ -667,6 +733,25 @@ for (const r of document.querySelectorAll('input[name="mode"]')) {
   r.onchange = () => setMode(r.value);
 }
 setMode(mode);
+
+// Equipos (Juegos del Hambre): s2/s4 = equipos de 2 o de 4 · n2/n4 = 2 o 4 equipos
+const COND_TXT = { last1: ['Último en pie', 'Último equipo en pie'], last2: ['Los 2 últimos en pie', 'Los 2 últimos equipos en pie'],
+  last3: ['Los 3 últimos en pie', 'Los 3 últimos equipos en pie'], d3: ['Al final del día 3, quien más elimine', 'Al final del día 3, el equipo que más elimine'],
+  d5: ['Al final del día 5, quien más elimine', 'Al final del día 5, el equipo que más elimine'], d7: ['Al final del día 7, quien más elimine', 'Al final del día 7, el equipo que más elimine'] };
+function setTeams() {
+  const t = $('teams').value;
+  $('teamHow').classList.toggle('hidden', !t);
+  for (const o of $('cond').options) o.textContent = COND_TXT[o.value][t ? 1 : 0];
+  try { localStorage.setItem('pndj-hg-equipos', t + '|' + (document.querySelector('input[name="teamHow"]:checked')?.value || 'azar')); } catch { /* sin almacenamiento */ }
+}
+try {
+  const [t, how] = (localStorage.getItem('pndj-hg-equipos') || '').split('|');
+  if ([...$('teams').options].some((o) => o.value === t)) $('teams').value = t;
+  for (const r of document.querySelectorAll('input[name="teamHow"]')) r.checked = r.value === (how === 'elegir' ? 'elegir' : 'azar');
+} catch { /* sin almacenamiento */ }
+$('teams').onchange = setTeams;
+for (const r of document.querySelectorAll('input[name="teamHow"]')) r.onchange = setTeams;
+setTeams();
 
 function renderStart() {
   const opts = [4, 8, 16, 32, 64].filter((n) => n < members.length);
@@ -686,7 +771,16 @@ function renderStart() {
 
 // ---------- Partida ----------
 function startGame() {
-  if (mode === 'hambre') return HG.start(shuffle(members).slice(0, size), $('cond').value);
+  if (mode === 'hambre') {
+    const list = shuffle(members).slice(0, size), t = $('teams').value;
+    let equipos = null;
+    if (t) {
+      const k = +t.slice(1);
+      const n = t[0] === 's' ? Math.ceil(list.length / k) : Math.min(k, list.length);
+      if (n >= 2) equipos = { n, elegir: document.querySelector('input[name="teamHow"]:checked')?.value === 'elegir' };
+    }
+    return HG.start(list, $('cond').value, equipos);
+  }
   const players = shuffle(members).slice(0, size);
   S = { round: players, i: 0, winners: [], beaten: {}, total: players.length - 1, done: 0 };
   nextMatch();
@@ -960,9 +1054,9 @@ const util = Object.freeze({ $, shuffle, photo, setImg, show, toast, scrollToBox
 Object.defineProperty(window, 'APP', { configurable: true, get() { delete window.APP; return util; } });
 })();
 </script>
-<script src="eventos.js?v=2026120601"></script>
-<script src="atributos.js?v=2026120601"></script>
-<script src="reacciones.js?v=2026120601"></script>
-<script src="hambre.js?v=2026120601"></script>
+<script src="eventos.js?v=2026120603"></script>
+<script src="atributos.js?v=2026120603"></script>
+<script src="reacciones.js?v=2026120603"></script>
+<script src="hambre.js?v=2026120603"></script>
 </body>
 </html>
